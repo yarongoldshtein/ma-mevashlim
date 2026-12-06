@@ -220,16 +220,15 @@ private fun MealCard(
                     )
                     Column(Modifier.weight(1f)) {
                         Text(dish.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        val notes = listOfNotNull(
-                            dish.kashrut.label.takeIf { meal.isBaking }, // not part of a meal, so show dairy
-                            "לא עונתי".takeIf { item.offSeason },
-                        )
-                        if (notes.isNotEmpty()) {
-                            Text(
-                                notes.joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = if (meal.isBaking) dish.kashrut.color() else MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        Row {
+                            Text(dish.kashrut.label, style = MaterialTheme.typography.bodySmall, color = dish.kashrut.color())
+                            if (item.offSeason) {
+                                Text(
+                                    " · לא עונתי",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
                     IconButton(onClick = { onLock(index, !item.locked) }) {
