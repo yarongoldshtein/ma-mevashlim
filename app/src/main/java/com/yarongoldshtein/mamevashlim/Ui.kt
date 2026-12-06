@@ -1,0 +1,117 @@
+package com.yarongoldshtein.mamevashlim
+
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+val PotRed = Color(0xFFD9573F)
+val LeafGreen = Color(0xFF3A9B4A)
+val MeatColor = Color(0xFFC8553D)
+val DairyColor = Color(0xFF3D7DC8)
+val ParveColor = Color(0xFF3A9B4A)
+
+val AppColors = lightColorScheme(primary = PotRed, secondary = LeafGreen)
+
+fun Kashrut.color(): Color = when (this) {
+    Kashrut.MEAT -> MeatColor
+    Kashrut.DAIRY -> DairyColor
+    Kashrut.PARVE -> ParveColor
+}
+
+fun toast(context: Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+/** Opens a dish link in the browser. Only http(s) links are ever opened. */
+fun openLink(context: Context, raw: String?) {
+    val link = safeLink(raw) ?: return toast(context, "הקישור לא תקין")
+    try {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(link)).addCategory(Intent.CATEGORY_BROWSABLE))
+    } catch (_: ActivityNotFoundException) {
+        toast(context, "אין דפדפן במכשיר")
+    }
+}
+
+/** A dish picture loaded off the main thread. */
+@Composable
+fun DishImage(images: Images, name: String?, maxSide: Int, modifier: Modifier, crop: Boolean = true) {
+    var bitmap by remember(name) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(name) {
+        bitmap = withContext(Dispatchers.IO) { images.load(name, maxSide)?.asImageBitmap() }
+    }
+    bitmap?.let {
+        Image(
+            bitmap = it,
+            contentDescription = null,
+            modifier = modifier,
+            contentScale = if (crop) ContentScale.Crop else ContentScale.Fit,
+        )
+    }
+}
+
+@Composable
+fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, description: String? = null) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, onValueChange = onChange, role = Role.Switch)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            if (description != null) {
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Spacer(Modifier.width(16.dp))
+        Switch(checked = checked, onCheckedChange = null)
+    }
+}
+
+/** Plain-text menu for sharing (WhatsApp, email…). */
+fun menuText(plan: WeekPlan, dishes: List<Dish>): String {
+    val byId = dishes.associateBy { it.id }
+    return buildString {
+        append("מה מבשלים בשבת?\n")
+        for (meal in Meal.entries) {
+            val menu = plan.menus[meal] ?: continue
+            append("\n").append(meal.label).append(":\n")
+            for (item in menu.items) {
+                val title = byId[item.dishId]?.title ?: continue
+                append("• ").append(item.slot.label).append(": ").append(title).append("\n")
+            }
+        }
+    }.trimEnd()
+}
