@@ -13,6 +13,8 @@ enum class Tag(val label: String) {
     SALAD("סלט"),
     SOUP("מרק"),
     CAKE("עוגה"),
+    /** Something baked or fried for the children (pancakes, muffins…). */
+    TREAT("פינוק לילדים"),
     KIDS("מתאים לילדים"),
     FISH("דגים"),
     WINTER("חורפי"),
@@ -43,10 +45,15 @@ data class Dish(
     val isFish: Boolean get() = Tag.FISH in tags
 }
 
+/** The two Shabbat meals, plus the separate weekend baking (cake and a kids' treat). */
 @Serializable
-enum class Meal(val label: String, val tag: Tag) {
+enum class Meal(val label: String, val tag: Tag?) {
     FRIDAY_DINNER("ליל שישי", Tag.FRIDAY_DINNER),
     SHABBAT_LUNCH("צהרי שבת", Tag.SHABBAT_LUNCH),
+    BAKING("מאפים לשבת", null),
+    ;
+
+    val isBaking: Boolean get() = this == BAKING
 }
 
 /** A place in a meal that one dish fills. */
@@ -58,6 +65,7 @@ enum class Slot(val label: String) {
     SIDE("תוספת"),
     SALAD("סלט"),
     CAKE("עוגה"),
+    TREAT("פינוק"),
 }
 
 /** Meat and dairy never meet, and neither do fish and meat. */
@@ -76,12 +84,14 @@ fun Dish.fits(slot: Slot): Boolean = when (slot) {
     Slot.SIDE -> Tag.SIDE in tags
     Slot.SALAD -> Tag.SALAD in tags
     Slot.CAKE -> Tag.CAKE in tags
+    Slot.TREAT -> Tag.TREAT in tags
 }
 
-/** A dish tagged for neither meal suits both. */
+/** A dish tagged for neither meal suits both. Baking ignores meal tags. */
 fun Dish.fits(meal: Meal): Boolean {
+    val mealTag = meal.tag ?: return true
     val tagged = Tag.FRIDAY_DINNER in tags || Tag.SHABBAT_LUNCH in tags
-    return !tagged || meal.tag in tags
+    return !tagged || mealTag in tags
 }
 
 /**

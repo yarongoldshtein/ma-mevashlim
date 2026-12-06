@@ -6,8 +6,14 @@ import kotlin.random.Random
 @Serializable
 data class MenuItem(val slot: Slot, val dishId: String, val offSeason: Boolean = false)
 
+/** Soup and a kids' dish belong to meals; cake and a kids' treat to the baking section. */
 @Serializable
-data class MealOptions(val soup: Boolean, val cake: Boolean, val kids: Boolean)
+data class MealOptions(
+    val soup: Boolean,
+    val cake: Boolean,
+    val kids: Boolean,
+    val treat: Boolean = false,
+)
 
 @Serializable
 data class Courses(val mains: Int = 1, val sides: Int = 2, val salads: Int = 2)
@@ -17,7 +23,7 @@ data class MealMenu(
     val items: List<MenuItem> = emptyList(),
     /** Slots no dish could fill (too few recipes with that tag). */
     val missing: List<Slot> = emptyList(),
-    val options: MealOptions = MealOptions(soup = false, cake = true, kids = false),
+    val options: MealOptions = MealOptions(soup = false, cake = false, kids = false),
 )
 
 /**
@@ -28,6 +34,8 @@ data class MealMenu(
  *    eaten in the last two weeks. If nothing better exists, a weaker choice is used
  *    (an off-season dish is flagged) rather than leaving a gap.
  */
+val BAKING_SLOTS = setOf(Slot.CAKE, Slot.TREAT)
+
 class MenuPlanner(private val random: Random = Random.Default) {
 
     fun plan(
@@ -40,12 +48,17 @@ class MenuPlanner(private val random: Random = Random.Default) {
         avoid: Set<String> = emptySet(),
     ): MealMenu {
         val slots = buildList {
-            repeat(courses.mains) { add(Slot.MAIN) }
-            if (options.kids) add(Slot.KIDS)
-            if (options.soup) add(Slot.SOUP)
-            repeat(courses.sides) { add(Slot.SIDE) }
-            repeat(courses.salads) { add(Slot.SALAD) }
-            if (options.cake) add(Slot.CAKE)
+            if (meal.isBaking) {
+                // Cake is not part of the meals: it only ever comes from the baking section.
+                if (options.cake) add(Slot.CAKE)
+                if (options.treat) add(Slot.TREAT)
+            } else {
+                repeat(courses.mains) { add(Slot.MAIN) }
+                if (options.kids) add(Slot.KIDS)
+                if (options.soup) add(Slot.SOUP)
+                repeat(courses.sides) { add(Slot.SIDE) }
+                repeat(courses.salads) { add(Slot.SALAD) }
+            }
         }
         val chosen = mutableListOf<MenuItem>()
         val missing = mutableListOf<Slot>()
@@ -83,6 +96,8 @@ class MenuPlanner(private val random: Random = Random.Default) {
         recent: Set<String> = emptySet(),
         avoid: Set<String> = emptySet(),
     ): MealMenu {
+        val allowed = if (meal.isBaking) slot in BAKING_SLOTS else slot !in BAKING_SLOTS
+        if (!allowed) return menu
         val pick = pick(slot, dishes, meal, menu.items, climate, recent, avoid)
             ?: return menu.copy(missing = (menu.missing + slot).distinct())
         return menu.copy(items = menu.items + pick, missing = menu.missing - slot)

@@ -11,6 +11,7 @@ data class Settings(
         Meal.SHABBAT_LUNCH to Courses(),
     ),
     val cakeByDefault: Boolean = true,
+    val treatByDefault: Boolean = true,
     val kidsByDefault: Boolean = false,
     val coldMax: Int = 18,
     val hotMin: Int = 25,
@@ -60,6 +61,11 @@ class Prefs(context: Context) {
     var forecast: CachedForecast?
         get() = read<CachedForecast>("forecast")
         set(value) = write("forecast", value)
+
+    /** Sample recipes this install has already received (so deleted ones don't come back). */
+    var seenSamples: Set<String>?
+        get() = read<Set<String>>("seen_samples")
+        set(value) = write("seen_samples", value)
 }
 
 /** Records this week's dishes and keeps only the last eight weeks. */

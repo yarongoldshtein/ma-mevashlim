@@ -81,7 +81,7 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
-            for (meal in Meal.entries) {
+            for (meal in Meal.entries.filter { !it.isBaking }) {
                 val courses = settings.courses(meal)
                 fun set(change: (Courses) -> Courses) =
                     state.updateSettings { it.copy(courses = it.courses + (meal to change(courses))) }
@@ -93,12 +93,21 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
             }
 
             Text("ברירת מחדל לכל ארוחה", style = MaterialTheme.typography.titleMedium)
-            SwitchRow("עוגה", settings.cakeByDefault, { on -> state.updateSettings { it.copy(cakeByDefault = on) } })
             SwitchRow("מנה לילדים", settings.kidsByDefault, { on -> state.updateSettings { it.copy(kidsByDefault = on) } })
             Text(
                 "מרק מתווסף לבד כשקר או גשום. אפשר תמיד להדליק ולכבות בכל ארוחה.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+
+            Text("מאפים לשבת", style = MaterialTheme.typography.titleMedium)
+            SwitchRow("עוגה", settings.cakeByDefault, { on -> state.updateSettings { it.copy(cakeByDefault = on) } })
+            SwitchRow(
+                "פינוק לילדים",
+                settings.treatByDefault,
+                { on -> state.updateSettings { it.copy(treatByDefault = on) } },
+                description = "משהו אפוי או מטוגן, כמו פנקייק או מאפינס",
             )
             HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
@@ -184,8 +193,8 @@ fun WelcomeScreen(onDone: () -> Unit) {
             Image(painterResource(R.drawable.art_pot), null, Modifier.size(140.dp))
             Text("ברוכים הבאים!", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = PotRed)
             Text(
-                "מה מבשלים? מגריל מנות לליל שישי ולצהרי שבת מתוך המתכונים שלכם, עם מרק כשקר, עוגה ומנה לילדים. " +
-                    "כבר יש בפנים 34 מתכונים לדוגמה, ואפשר להוסיף משלכם.",
+                "מה מבשלים? מגריל מנות לליל שישי ולצהרי שבת מתוך המתכונים שלכם, עם מרק כשקר ומנה לילדים, " +
+                    "וגם עוגה ופינוק אפוי לילדים. כבר יש בפנים עשרות מתכונים לדוגמה, ואפשר להוסיף משלכם.",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
             )

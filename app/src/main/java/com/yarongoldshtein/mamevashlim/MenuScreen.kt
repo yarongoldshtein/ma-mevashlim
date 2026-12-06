@@ -134,7 +134,13 @@ private fun MealCard(
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Image(
-                    painterResource(if (meal == Meal.FRIDAY_DINNER) R.drawable.art_candles else R.drawable.art_sun),
+                    painterResource(
+                        when (meal) {
+                            Meal.FRIDAY_DINNER -> R.drawable.art_candles
+                            Meal.SHABBAT_LUNCH -> R.drawable.art_sun
+                            Meal.BAKING -> R.drawable.art_cupcake
+                        }
+                    ),
                     contentDescription = null,
                     modifier = Modifier.size(40.dp),
                 )
@@ -142,16 +148,22 @@ private fun MealCard(
                 Text(meal.label, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
                 IconButton(onClick = onRedraw) { Icon(Icons.Filled.Refresh, "הגרלה מחדש") }
             }
-            Text(
-                weatherLine(weather, hasLocation, rules),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (!meal.isBaking) {
+                Text(
+                    weatherLine(weather, hasLocation, rules),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(menu.options.soup, { onOption(Slot.SOUP, !menu.options.soup) }, { Text("מרק") })
-                FilterChip(menu.options.cake, { onOption(Slot.CAKE, !menu.options.cake) }, { Text("עוגה") })
-                FilterChip(menu.options.kids, { onOption(Slot.KIDS, !menu.options.kids) }, { Text("מנה לילדים") })
+                if (meal.isBaking) {
+                    FilterChip(menu.options.cake, { onOption(Slot.CAKE, !menu.options.cake) }, { Text("עוגה") })
+                    FilterChip(menu.options.treat, { onOption(Slot.TREAT, !menu.options.treat) }, { Text("פינוק לילדים") })
+                } else {
+                    FilterChip(menu.options.soup, { onOption(Slot.SOUP, !menu.options.soup) }, { Text("מרק") })
+                    FilterChip(menu.options.kids, { onOption(Slot.KIDS, !menu.options.kids) }, { Text("מנה לילדים") })
+                }
             }
             Spacer(Modifier.height(8.dp))
             val order = Slot.entries
@@ -169,6 +181,10 @@ private fun MealCard(
                     )
                     Column(Modifier.weight(1f)) {
                         Text(dish.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                        if (meal.isBaking) {
+                            // Not part of a meal, so show whether it's dairy.
+                            Text(dish.kashrut.label, style = MaterialTheme.typography.bodySmall, color = dish.kashrut.color())
+                        }
                         if (item.offSeason) {
                             Text(
                                 "(לא עונתי)",

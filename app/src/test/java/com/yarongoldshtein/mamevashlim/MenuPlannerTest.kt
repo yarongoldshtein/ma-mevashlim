@@ -40,7 +40,7 @@ class MenuPlannerTest {
         repeat(200) { seed ->
             val menu = MenuPlanner(Random(seed)).plan(
                 dishes, Meal.FRIDAY_DINNER, Courses(1, 0, 0),
-                MealOptions(soup = true, cake = true, kids = false), null,
+                MealOptions(soup = true, cake = false, kids = false), null,
             )
             val k = allMeat(menu, dishes).map { it.kashrut }.toSet()
             assertFalse("seed $seed: $k", Kashrut.MEAT in k && Kashrut.DAIRY in k)
@@ -133,10 +133,38 @@ class MenuPlannerTest {
     @Test
     fun missingCoursesAreReported() {
         val menu = MenuPlanner().plan(
-            listOf(dish("main", Tag.MAIN)), Meal.FRIDAY_DINNER, Courses(1, 1, 0), noExtras.copy(cake = true), null,
+            listOf(dish("main", Tag.MAIN)), Meal.FRIDAY_DINNER, Courses(1, 1, 0), noExtras.copy(soup = true), null,
         )
         assertEquals(listOf("main"), menu.items.map { it.dishId })
-        assertEquals(listOf(Slot.SIDE, Slot.CAKE), menu.missing)
+        assertEquals(listOf(Slot.SOUP, Slot.SIDE), menu.missing)
+    }
+
+    @Test
+    fun cakeIsNeverPartOfAMeal() {
+        val dishes = listOf(dish("main", Tag.MAIN), dish("cake", Tag.CAKE, Tag.FRIDAY_DINNER), dish("pancake", Tag.TREAT))
+        val planner = MenuPlanner()
+        val all = MealOptions(soup = true, cake = true, kids = true, treat = true)
+        val meal = planner.plan(dishes, Meal.FRIDAY_DINNER, Courses(1, 0, 0), all, null)
+        assertTrue(meal.items.none { it.slot == Slot.CAKE || it.slot == Slot.TREAT })
+        assertEquals(meal, planner.addSlot(dishes, meal, Meal.FRIDAY_DINNER, Slot.CAKE, null))
+    }
+
+    @Test
+    fun bakingDrawsACakeAndATreatOnly() {
+        val dishes = listOf(
+            dish("main", Tag.MAIN),
+            dish("cake", Tag.CAKE, Tag.FRIDAY_DINNER), // meal tags don't matter for baking
+            dish("dairyPancake", Tag.TREAT, kashrut = Kashrut.DAIRY),
+        )
+        val planner = MenuPlanner()
+        val all = MealOptions(soup = true, cake = true, kids = true, treat = true)
+        val baking = planner.plan(dishes, Meal.BAKING, Courses(1, 2, 2), all, null)
+        assertEquals(listOf(MenuItem(Slot.CAKE, "cake"), MenuItem(Slot.TREAT, "dairyPancake")), baking.items)
+        assertTrue(baking.missing.isEmpty())
+
+        val noTreat = planner.removeSlot(baking, Slot.TREAT)
+        assertEquals(listOf("cake"), noTreat.items.map { it.dishId })
+        assertEquals(noTreat, planner.addSlot(dishes, noTreat, Meal.BAKING, Slot.SOUP, null))
     }
 
     @Test

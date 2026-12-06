@@ -15,7 +15,7 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
     val images = Images(appContext)
     private val store = RecipeStore(File(appContext.filesDir, "recipes.json"))
 
-    private val _dishes = MutableStateFlow(store.load() ?: seedSamples())
+    private val _dishes = MutableStateFlow(loadDishes())
     val dishes: StateFlow<List<Dish>> = _dishes.asStateFlow()
 
     private val _settings = MutableStateFlow(prefs.settings)
@@ -28,12 +28,29 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
     private val _weather = MutableStateFlow<Map<Meal, Weather>?>(null)
     val weather: StateFlow<Map<Meal, Weather>?> = _weather.asStateFlow()
 
-    private fun seedSamples(): List<Dish> {
+    /**
+     * First launch: all sample recipes. Later launches: the saved recipes, plus any sample
+     * recipes added by an app update. Samples the user deleted are never brought back.
+     */
+    private fun loadDishes(): List<Dish> {
         val samples = runCatching {
             appContext.assets.open("samples.json").use { appJson.decodeFromString<List<Dish>>(it.reader().readText()) }
         }.getOrDefault(emptyList())
-        store.save(samples)
-        return samples
+        val saved = store.load()
+        if (saved == null) {
+            store.save(samples)
+            prefs.seenSamples = samples.map { it.id }.toSet()
+            return samples
+        }
+        // Installs from before this was tracked had the original 34 samples.
+        val seen = prefs.seenSamples ?: (1..ORIGINAL_SAMPLES).map { "sample-$it" }.toSet()
+        val savedIds = saved.map { it.id }.toSet()
+        val added = samples.filter { it.id !in seen && it.id !in savedIds }
+        prefs.seenSamples = seen + samples.map { it.id }
+        if (added.isEmpty()) return saved
+        val merged = (saved + added).sortedBy { it.title }
+        store.save(merged)
+        return merged
     }
 
     // ---- Recipes ----
@@ -95,7 +112,11 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
         }
     }
 
-    fun climate(meal: Meal): Climate? = climateOf(_weather.value?.get(meal), _settings.value.rules)
+    /** Baking follows Friday's weather (e.g. a winter apple cake when it's cold). */
+    fun climate(meal: Meal): Climate? {
+        val forecastMeal = if (meal.isBaking) Meal.FRIDAY_DINNER else meal
+        return climateOf(_weather.value?.get(forecastMeal), _settings.value.rules)
+    }
 
     // ---- Menu ----
 
@@ -107,10 +128,18 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
     private fun otherMealDishes(plan: WeekPlan?, meal: Meal): Set<String> =
         plan?.menus?.filterKeys { it != meal }?.values?.flatMap { m -> m.items.map { it.dishId } }?.toSet().orEmpty()
 
-    /** Draws a new menu for this weekend if there is none yet (or last week's is still saved). */
+    /**
+     * Draws a new menu for this weekend if there is none yet (or last week's is still saved).
+     * A menu saved before the baking section existed gets its cake moved out of the meals.
+     */
     fun ensureWeekPlan() {
         val week = currentWeek()
-        if (_plan.value?.week == week) return
+        val saved = _plan.value
+        if (saved?.week == week) {
+            val upgraded = upgrade(saved)
+            if (upgraded != saved) store(upgraded)
+            return
+        }
         var plan = WeekPlan(week)
         for (meal in Meal.entries) {
             plan = plan.copy(menus = plan.menus + (meal to drawMeal(meal, plan, defaultOptions(meal))))
@@ -118,9 +147,28 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
         store(plan)
     }
 
+    private fun upgrade(plan: WeekPlan): WeekPlan {
+        var next = plan
+        for ((meal, menu) in plan.menus) {
+            if (!meal.isBaking && (menu.options.cake || menu.items.any { it.slot == Slot.CAKE })) {
+                val cleaned = planner.removeSlot(menu, Slot.CAKE).copy(options = menu.options.copy(cake = false))
+                next = next.copy(menus = next.menus + (meal to cleaned))
+            }
+        }
+        if (Meal.BAKING !in next.menus) {
+            val baking = drawMeal(Meal.BAKING, next, defaultOptions(Meal.BAKING))
+            next = next.copy(menus = next.menus + (Meal.BAKING to baking))
+        }
+        return next
+    }
+
     fun defaultOptions(meal: Meal): MealOptions {
         val s = _settings.value
-        return MealOptions(soup = soupSuggested(climate(meal)), cake = s.cakeByDefault, kids = s.kidsByDefault)
+        return if (meal.isBaking) {
+            MealOptions(soup = false, cake = s.cakeByDefault, kids = false, treat = s.treatByDefault)
+        } else {
+            MealOptions(soup = soupSuggested(climate(meal)), cake = false, kids = s.kidsByDefault)
+        }
     }
 
     private fun drawMeal(meal: Meal, plan: WeekPlan, options: MealOptions): MealMenu =
@@ -145,13 +193,14 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
         plan.copy(menus = plan.menus + (meal to next))
     }
 
-    /** Turns soup / cake / kids' dish on or off for one meal. */
+    /** Turns soup / kids' dish (meals) or cake / kids' treat (baking) on or off. */
     fun setOption(meal: Meal, slot: Slot, on: Boolean) = editPlan { plan ->
         val menu = plan.menus[meal] ?: return@editPlan plan
         val options = when (slot) {
             Slot.SOUP -> menu.options.copy(soup = on)
             Slot.CAKE -> menu.options.copy(cake = on)
             Slot.KIDS -> menu.options.copy(kids = on)
+            Slot.TREAT -> menu.options.copy(treat = on)
             else -> menu.options
         }
         val changed = if (on) {
@@ -175,6 +224,8 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
     }
 
     companion object {
+        private const val ORIGINAL_SAMPLES = 34
+
         @Volatile private var instance: AppState? = null
         fun get(context: Context): AppState =
             instance ?: synchronized(this) { instance ?: AppState(context).also { instance = it } }
