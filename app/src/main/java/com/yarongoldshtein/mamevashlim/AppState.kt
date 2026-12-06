@@ -104,12 +104,36 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
 
     suspend fun refreshWeather(force: Boolean = false) {
         val json = WeatherService.forecastJson(appContext, prefs, force)
-        _weather.value = json?.let { text ->
+        applyForecast(json?.let { text ->
             upcomingMealTimes(LocalDateTime.now())
                 .mapNotNull { (meal, time) -> weatherAt(text, time)?.let { meal to it } }
                 .toMap()
                 .ifEmpty { null }
+        })
+    }
+
+    /**
+     * Stores the forecast and, for meals whose soup switch the user hasn't touched, adds or
+     * removes the soup to match it (e.g. the forecast arrived after the menu was drawn).
+     */
+    fun applyForecast(weather: Map<Meal, Weather>?) {
+        _weather.value = weather
+        val plan = _plan.value ?: return
+        if (weather == null || plan.week != currentWeek()) return // last week's menu is replaced anyway
+        var next = plan
+        for ((meal, menu) in plan.menus) {
+            if (meal.isBaking || menu.options.soupTouched) continue
+            val climate = climate(meal) ?: continue
+            val wanted = soupSuggested(climate)
+            if (wanted == menu.options.soup) continue
+            val changed = if (wanted) {
+                planner.addSlot(_dishes.value, menu, meal, Slot.SOUP, climate, recent(), otherMealDishes(next, meal))
+            } else {
+                planner.removeSlot(menu, Slot.SOUP)
+            }
+            next = next.copy(menus = next.menus + (meal to changed.copy(options = menu.options.copy(soup = wanted))))
         }
+        if (next != plan) store(next)
     }
 
     /** Baking follows Friday's weather (e.g. a winter apple cake when it's cold). */
@@ -197,7 +221,7 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
     fun setOption(meal: Meal, slot: Slot, on: Boolean) = editPlan { plan ->
         val menu = plan.menus[meal] ?: return@editPlan plan
         val options = when (slot) {
-            Slot.SOUP -> menu.options.copy(soup = on)
+            Slot.SOUP -> menu.options.copy(soup = on, soupTouched = true)
             Slot.CAKE -> menu.options.copy(cake = on)
             Slot.KIDS -> menu.options.copy(kids = on)
             Slot.TREAT -> menu.options.copy(treat = on)

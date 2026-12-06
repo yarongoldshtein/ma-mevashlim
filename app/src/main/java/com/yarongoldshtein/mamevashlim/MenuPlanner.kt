@@ -13,6 +13,8 @@ data class MealOptions(
     val cake: Boolean,
     val kids: Boolean,
     val treat: Boolean = false,
+    /** The user switched soup on or off themselves; the forecast no longer changes it. */
+    val soupTouched: Boolean = false,
 )
 
 @Serializable

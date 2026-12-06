@@ -63,6 +63,8 @@ fun MenuScreen(
         // Weather first, so a brand-new menu already knows whether to suggest soup.
         state.refreshWeather()
         state.ensureWeekPlan()
+        // A menu drawn before the forecast was available catches up now.
+        state.applyForecast(state.weather.value)
     }
 
     Scaffold(

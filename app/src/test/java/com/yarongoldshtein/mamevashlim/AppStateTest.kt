@@ -138,6 +138,23 @@ class AppStateTest {
     }
 
     @Test
+    fun lateForecastAddsSoupUnlessTheUserChose() {
+        state.ensureWeekPlan() // no forecast yet: no soup
+        fun soupIn(meal: Meal) = state.plan.value!!.menus.getValue(meal).items.any { it.slot == Slot.SOUP }
+        assertFalse(soupIn(Meal.FRIDAY_DINNER))
+
+        state.setOption(Meal.SHABBAT_LUNCH, Slot.SOUP, false) // the user decided: no soup at lunch
+        val cold = Weather(tempC = 10.0, rainChance = 80)
+        state.applyForecast(mapOf(Meal.FRIDAY_DINNER to cold, Meal.SHABBAT_LUNCH to cold))
+        assertTrue(soupIn(Meal.FRIDAY_DINNER))
+        assertFalse(soupIn(Meal.SHABBAT_LUNCH))
+
+        val warm = Weather(tempC = 22.0, rainChance = 0)
+        state.applyForecast(mapOf(Meal.FRIDAY_DINNER to warm, Meal.SHABBAT_LUNCH to warm))
+        assertFalse(soupIn(Meal.FRIDAY_DINNER)) // added by the forecast, so it follows the forecast
+    }
+
+    @Test
     fun menuSavedBeforeTheBakingSectionIsUpgraded() {
         state.ensureWeekPlan()
         val week = state.plan.value!!.week
