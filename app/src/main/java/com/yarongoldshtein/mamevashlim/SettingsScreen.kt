@@ -10,27 +10,35 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedCard
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedCard
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -42,11 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
 
@@ -58,6 +63,9 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
     val settings by state.settings.collectAsState()
     var hasLocation by remember { mutableStateOf(WeatherService.hasPermission(context)) }
     var askedOnce by remember { mutableStateOf(false) }
+    var newTag by remember { mutableStateOf("") }
+    var renaming by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf<String?>(null) }
     LifecycleResumeEffect(Unit) {
         hasLocation = WeatherService.hasPermission(context)
         onPauseOrDispose { }
@@ -81,35 +89,34 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
-            for (meal in Meal.entries.filter { !it.isBaking }) {
-                val courses = settings.courses(meal)
-                fun set(change: (Courses) -> Courses) =
-                    state.updateSettings { it.copy(courses = it.courses + (meal to change(courses))) }
-                Text("מה מגישים ב${meal.label}", style = MaterialTheme.typography.titleMedium)
-                Stepper("מנות עיקריות", courses.mains, 0..4) { v -> set { it.copy(mains = v) } }
-                Stepper("תוספות", courses.sides, 0..5) { v -> set { it.copy(sides = v) } }
-                Stepper("סלטים", courses.salads, 0..6) { v -> set { it.copy(salads = v) } }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-            }
-
-            Text("ברירת מחדל לכל ארוחה", style = MaterialTheme.typography.titleMedium)
-            SwitchRow("מנה לילדים", settings.kidsByDefault, { on -> state.updateSettings { it.copy(kidsByDefault = on) } })
+            Text("ניהול תגיות", style = MaterialTheme.typography.titleMedium)
             Text(
-                "מרק מתווסף לבד כשקר או גשום. אפשר תמיד להדליק ולכבות בכל ארוחה.",
+                "תגיות כמו טבעוני או ללא גלוטן, לסימון מתכונים ולסינון התפריט.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            HorizontalDivider(Modifier.padding(vertical = 12.dp))
-
-            Text("מאפים לשבת", style = MaterialTheme.typography.titleMedium)
-            SwitchRow("עוגה", settings.cakeByDefault, { on -> state.updateSettings { it.copy(cakeByDefault = on) } })
-            SwitchRow(
-                "פינוק לילדים",
-                settings.treatByDefault,
-                { on -> state.updateSettings { it.copy(treatByDefault = on) } },
-                description = "משהו אפוי או מטוגן, כמו פנקייק או מאפינס",
-            )
-            HorizontalDivider(Modifier.padding(vertical = 12.dp))
+            Spacer(Modifier.height(4.dp))
+            settings.customTags.forEach { tag ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(tag, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { renaming = tag }) { Icon(Icons.Filled.Edit, "שינוי שם $tag") }
+                    IconButton(onClick = { deleting = tag }) { Icon(Icons.Filled.Delete, "מחיקת $tag") }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = newTag,
+                    onValueChange = { newTag = it.take(30) },
+                    label = { Text("תגית חדשה") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                TextButton(enabled = newTag.isNotBlank(), onClick = {
+                    if (state.addTag(newTag)) newTag = "" else toast(context, "התגית כבר קיימת")
+                }) { Text("הוספה") }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 16.dp))
 
             Text("מזג אוויר", style = MaterialTheme.typography.titleMedium)
             Stepper("קר (מנות חורפיות ומרק) עד", settings.coldMax, 0..30, suffix = "°") { v ->
@@ -125,10 +132,7 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
             if (hasLocation) {
                 Text("✓ יש הרשאת מיקום משוער", color = LeafGreen, fontWeight = FontWeight.Bold)
             } else {
-                Text(
-                    "בלי מיקום אין תחזית: כל המנות מוצגות, ומרק לפי בחירה.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text("בלי מיקום אין תחזית: כל המנות מוצגות, ומרק לפי בחירה.", style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(4.dp))
                 OutlinedButton(onClick = {
                     if (askedOnce) {
@@ -143,37 +147,45 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                "השינויים חלים מההגרלה הבאה.",
+                "כמה מנות מכל סוג בוחרים בכל פעם שיוצרים תפריט.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
-}
 
-@Composable
-private fun Stepper(
-    label: String,
-    value: Int,
-    range: IntRange,
-    step: Int = 1,
-    suffix: String = "",
-    onChange: (Int) -> Unit,
-) {
-    Row(
-        Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        OutlinedButton(
-            onClick = { onChange((value - step).coerceIn(range)) },
-            enabled = value - step >= range.first,
-        ) { Text("−") }
-        Text("$value$suffix", Modifier.width(56.dp), textAlign = TextAlign.Center, fontSize = 18.sp)
-        OutlinedButton(
-            onClick = { onChange((value + step).coerceIn(range)) },
-            enabled = value + step <= range.last,
-        ) { Text("+") }
+    renaming?.let { old ->
+        var name by remember(old) { mutableStateOf(old) }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            title = { Text("שינוי שם לתגית") },
+            text = {
+                OutlinedTextField(value = name, onValueChange = { name = it.take(30) }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (name.trim() == old || state.renameTag(old, name)) renaming = null
+                    else toast(context, "יש כבר תגית בשם הזה")
+                }) { Text("שמירה") }
+            },
+            dismissButton = { TextButton(onClick = { renaming = null }) { Text("ביטול") } },
+        )
+    }
+
+    deleting?.let { tag ->
+        val count = remember(tag) { state.recipesWithTag(tag) }
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("למחוק את התגית \"$tag\"?") },
+            text = { Text(if (count == 0) "אף מתכון לא מסומן בה." else "היא תוסר מ-$count מתכונים.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    state.deleteTag(tag)
+                    deleting = null
+                }) { Text("מחיקה", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("ביטול") } },
+        )
     }
 }
 
@@ -194,7 +206,7 @@ fun WelcomeScreen(onDone: () -> Unit) {
             Text("ברוכים הבאים!", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = PotRed)
             Text(
                 "מה מבשלים? מגריל מנות לליל שישי ולצהרי שבת מתוך המתכונים שלכם, עם מרק כשקר ומנה לילדים, " +
-                    "וגם עוגה ופינוק אפוי לילדים. כבר יש בפנים עשרות מתכונים לדוגמה, ואפשר להוסיף משלכם.",
+                    "וגם עוגות ומאפים לילדים. כבר יש בפנים עשרות מתכונים לדוגמה, ואפשר להוסיף משלכם.",
                 style = MaterialTheme.typography.bodyLarge,
                 textAlign = TextAlign.Center,
             )

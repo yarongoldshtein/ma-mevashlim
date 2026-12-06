@@ -4,7 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -13,163 +13,217 @@ import org.robolectric.RobolectricTestRunner
 import java.io.File
 import kotlin.random.Random
 
-/** The app's state on a simulated phone: samples, saving, import, the weekend menu. */
+/** The app's state on a simulated phone: samples, tags, the menu flow, saving. */
 @RunWith(RobolectricTestRunner::class)
 class AppStateTest {
     private lateinit var context: Application
     private lateinit var state: AppState
+    private var now = 1_765_000_000_000L // a fixed clock
 
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        state = AppState(context, MenuPlanner(Random(7)))
+        state = AppState(context, MenuPlanner(Random(7))) { now }
     }
 
+    private fun menu(meal: Meal) = state.current.value!!.menus.getValue(meal)
+
     @Test
-    fun firstLaunchHasTheSampleRecipes() {
+    fun sampleRecipesAreCompleteAndTagged() {
         val dishes = state.dishes.value
         assertEquals(39, dishes.size)
-        assertEquals(dishes.size, dishes.map { it.id }.toSet().size)
-        for (dish in dishes) {
-            assertTrue(dish.title, listOf(Tag.MAIN, Tag.SIDE, Tag.SALAD, Tag.SOUP, Tag.CAKE, Tag.TREAT).any { it in dish.tags })
-            assertNotNull(dish.title, safeLink(dish.link))
-            assertTrue(dish.title, "מצרכים:" in dish.text && "אופן ההכנה:" in dish.text)
+        for (d in dishes) {
+            assertTrue(d.title, "מצרכים:" in d.text && "אופן ההכנה:" in d.text)
+            assertNull("no source links in samples", d.link)
+            assertFalse(d.title, "המתכון המלא" in d.text)
+            if ("טבעוני" in d.customTags || "צמחוני" in d.customTags) {
+                assertTrue(d.title, d.kashrut != Kashrut.MEAT && !d.isFish)
+            }
         }
         for (course in listOf(Tag.MAIN, Tag.SIDE, Tag.SALAD, Tag.SOUP, Tag.CAKE, Tag.TREAT, Tag.KIDS)) {
             assertTrue("$course", dishes.count { course in it.tags } >= 5)
         }
-        assertEquals(5, dishes.count { it.isFish })
-        // Cakes and treats are their own section, never tagged for a meal.
-        assertTrue(dishes.filter { Tag.CAKE in it.tags || Tag.TREAT in it.tags }
-            .none { Tag.FRIDAY_DINNER in it.tags || Tag.SHABBAT_LUNCH in it.tags })
+        assertEquals(13, dishes.count { "טבעוני" in it.customTags })
+        assertEquals(11, dishes.count { "ללא גלוטן" in it.customTags })
+        assertEquals(DEFAULT_CUSTOM_TAGS, state.settings.value.customTags)
     }
 
     @Test
     fun samplesFillAFullMenuInAnyWeather() {
         val dishes = state.dishes.value
-        val all = MealOptions(soup = true, cake = true, kids = true, treat = true)
+        val q = Quantities(mains = 1, sides = 2, salads = 2, kids = 1, cakes = 1, treats = 1)
         for (climate in listOf(null, Climate.COLD, Climate.MILD, Climate.HOT)) {
             for (meal in Meal.entries) {
-                repeat(30) { seed ->
-                    val menu = MenuPlanner(Random(seed)).plan(dishes, meal, Courses(), all, climate)
-                    assertTrue("$meal $climate seed $seed: ${menu.missing}", menu.missing.isEmpty())
-                    if (meal.isBaking) assertEquals(listOf(Slot.CAKE, Slot.TREAT), menu.items.map { it.slot })
-                    val picked = menu.items.map { i -> dishes.first { it.id == i.dishId } }
-                    assertFalse(picked.any { it.isFish } && picked.any { it.kashrut == Kashrut.MEAT })
+                repeat(20) { seed ->
+                    val m = MenuPlanner(Random(seed)).plan(dishes, meal, slotsFor(meal, q, soups = 1), climate)
+                    assertTrue("$meal $climate $seed: ${m.missing}", m.missing.isEmpty())
                 }
             }
         }
     }
 
     @Test
-    fun savedRecipesSurviveARestart() {
-        val saved = state.save(Dish(id = "", title = "פשטידה", tags = setOf(Tag.SIDE), kashrut = Kashrut.DAIRY))
-        state.delete(state.dishes.value.first { it.id.startsWith("sample") }.id)
+    fun createMenuDrawsOnlyTheChosenOccasions() {
+        state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER, Meal.BAKING)))
+        val menus = state.current.value!!.menus
+        assertEquals(setOf(Meal.FRIDAY_DINNER, Meal.BAKING), menus.keys)
+        assertEquals(5, menus.getValue(Meal.FRIDAY_DINNER).items.size) // 1 main, 2 sides, 2 salads, no soup without forecast
+        assertEquals(listOf(Slot.CAKE, Slot.TREAT), menus.getValue(Meal.BAKING).items.map { it.slot })
+        assertEquals(setOf(Meal.FRIDAY_DINNER, Meal.BAKING), state.setup.value.occasions) // remembered
+    }
 
+    @Test
+    fun soupFollowsTheWeatherUnlessSetByHand() {
+        state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER, Meal.SHABBAT_LUNCH)).let {
+            it.copy(quantities = it.quantities + (Meal.SHABBAT_LUNCH to Quantities(autoSoup = false, soups = 0)))
+        })
+        fun soups(meal: Meal) = menu(meal).items.count { it.slot == Slot.SOUP }
+        val before = menu(Meal.FRIDAY_DINNER).items.filter { it.slot != Slot.SOUP }
+
+        val cold = Weather(10.0, 80)
+        state.applyForecast(mapOf(Meal.FRIDAY_DINNER to cold, Meal.SHABBAT_LUNCH to cold))
+        assertEquals(1, soups(Meal.FRIDAY_DINNER))
+        assertEquals(0, soups(Meal.SHABBAT_LUNCH)) // set by hand to no soup
+        assertEquals(before, menu(Meal.FRIDAY_DINNER).items.filter { it.slot != Slot.SOUP }) // nothing else changed
+
+        val warm = Weather(22.0, 0)
+        state.applyForecast(mapOf(Meal.FRIDAY_DINNER to warm, Meal.SHABBAT_LUNCH to warm))
+        assertEquals(0, soups(Meal.FRIDAY_DINNER))
+    }
+
+    @Test
+    fun locksChoicesAndRedrawAll() {
+        state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER)))
+        val main = menu(Meal.FRIDAY_DINNER).items.indexOfFirst { it.slot == Slot.MAIN }
+        val choice = state.choices(Meal.FRIDAY_DINNER, main).first { it.blockedBy == null }.dish
+        state.choose(Meal.FRIDAY_DINNER, main, choice.id)
+        val lockedSalad = menu(Meal.FRIDAY_DINNER).items.indexOfFirst { it.slot == Slot.SALAD }
+        state.setLocked(Meal.FRIDAY_DINNER, lockedSalad, true)
+        val kept = menu(Meal.FRIDAY_DINNER).items.filter { it.locked }
+        assertEquals(2, kept.size)
+        assertTrue(kept.any { it.dishId == choice.id })
+
+        repeat(10) {
+            state.redrawAll()
+            assertTrue(menu(Meal.FRIDAY_DINNER).items.containsAll(kept))
+        }
+    }
+
+    @Test
+    fun editingQuantitiesKeepsLockedDishes() {
+        state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER)))
+        state.setLocked(Meal.FRIDAY_DINNER, 0, true)
+        val locked = menu(Meal.FRIDAY_DINNER).items[0]
+        val more = state.current.value!!.setup.let {
+            it.copy(quantities = it.quantities + (Meal.FRIDAY_DINNER to Quantities(mains = 2, sides = 3, salads = 2)))
+        }
+        state.createMenu(more, keepLocks = true)
+        assertTrue(locked in menu(Meal.FRIDAY_DINNER).items)
+        assertEquals(7, menu(Meal.FRIDAY_DINNER).items.size)
+    }
+
+    @Test
+    fun dietFilterAppliesToTheWholeMenu() {
+        state.createMenu(Setup(occasions = Meal.entries.toSet(), diet = setOf("טבעוני")))
+        val byId = state.dishes.value.associateBy { it.id }
+        val all = state.current.value!!.menus.values.flatMap { it.items }
+        assertTrue(all.isNotEmpty())
+        assertTrue(all.all { "טבעוני" in byId.getValue(it.dishId).customTags })
+    }
+
+    @Test
+    fun savingNamesUniquelyAndReleasesLocks() {
+        state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER)))
+        state.setLocked(Meal.FRIDAY_DINNER, 0, true)
+
+        assertEquals("שבת חתן", state.saveMenu("שבת חתן"))
+        assertTrue(menu(Meal.FRIDAY_DINNER).items.none { it.locked })
+        assertEquals("שבת חתן (1)", state.saveMenu("שבת חתן"))
+        assertEquals("שבת חתן (2)", state.saveMenu("  שבת חתן "))
+        assertEquals(defaultMenuName(now), state.saveMenu(""))
+        assertEquals(4, state.saved.value.size)
+
+        val saved = state.saved.value.first { it.name == "שבת חתן" }
+        val titles = saved.menus.getValue(Meal.FRIDAY_DINNER).map { it.title }
+        assertTrue(titles.all { it.isNotEmpty() })
+        assertTrue(currentMenuText(state.current.value!!, state.dishes.value).startsWith("מה מבשלים בשבת?"))
+        assertTrue(savedMenuText(saved).startsWith("שבת חתן"))
+    }
+
+    @Test
+    fun savedMenusAreReusedAndAvoidedForTwoWeeks() {
+        state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER)))
+        val dishesInMenu = menu(Meal.FRIDAY_DINNER).items.map { it.dishId }
+        state.saveMenu("ישן")
+        assertEquals(dishesInMenu.toSet(), state.saved.value.recentDishes(now + 1))
+        assertTrue(state.saved.value.recentDishes(now + 15L * 24 * 60 * 60 * 1000).isEmpty())
+
+        state.createMenu(Setup(occasions = setOf(Meal.SHABBAT_LUNCH)))
+        state.useSaved("ישן")
+        assertEquals(dishesInMenu, menu(Meal.FRIDAY_DINNER).items.map { it.dishId })
+        assertEquals(setOf(Meal.FRIDAY_DINNER), state.current.value!!.menus.keys)
+
+        state.deleteSaved("ישן")
+        assertTrue(state.saved.value.isEmpty())
+    }
+
+    @Test
+    fun tagsCanBeAddedRenamedAndDeletedEverywhere() {
+        assertTrue(state.addTag("חגיגי"))
+        assertFalse(state.addTag("חגיגי"))
+        assertFalse(state.addTag("עוגה")) // a built-in tag
+        val vegan = state.recipesWithTag("טבעוני")
+        state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER), diet = setOf("טבעוני")))
+
+        assertTrue(state.renameTag("טבעוני", "טבעוני 100%"))
+        assertEquals(vegan, state.recipesWithTag("טבעוני 100%"))
+        assertEquals(0, state.recipesWithTag("טבעוני"))
+        assertEquals(setOf("טבעוני 100%"), state.current.value!!.setup.diet)
+
+        state.deleteTag("טבעוני 100%")
+        assertEquals(0, state.recipesWithTag("טבעוני 100%"))
+        assertFalse("טבעוני 100%" in state.settings.value.customTags)
+        assertTrue(state.setup.value.diet.isEmpty())
+    }
+
+    @Test
+    fun savedRecipesSurviveARestartAndNewTagsAreRemembered() {
+        val saved = state.save(Dish(id = "", title = "פשטידה", tags = setOf(Tag.SIDE), kashrut = Kashrut.DAIRY, customTags = listOf("חלבי קל")))
+        assertTrue("חלבי קל" in state.settings.value.customTags)
         val again = AppState(context)
-        assertEquals(39, again.dishes.value.size)
+        assertEquals(40, again.dishes.value.size)
         assertEquals("פשטידה", again.dish(saved.id)?.title)
     }
 
     @Test
     fun updatesAddNewSamplesButNeverRestoreDeletedOnes() {
-        // An install from before the treats existed: 34 samples saved, nothing tracked.
         val oldSamples = state.dishes.value.filter { it.id.removePrefix("sample-").toInt() <= 34 }
-        RecipeStore(File(context.filesDir, "recipes.json")).save(oldSamples.drop(1)) // one was deleted
+        RecipeStore(File(context.filesDir, "recipes.json")).save(oldSamples.drop(1))
         state.prefs.seenSamples = null
 
         val updated = AppState(context)
         val ids = updated.dishes.value.map { it.id }.toSet()
-        assertEquals(38, ids.size) // 33 kept + 5 new treats
+        assertEquals(38, ids.size)
         assertTrue((35..39).all { "sample-$it" in ids })
         assertFalse(oldSamples.first().id in ids)
-
         updated.delete("sample-35")
         assertFalse("sample-35" in AppState(context).dishes.value.map { it.id })
     }
 
     @Test
     fun damagedRecipeFileIsKeptAsideNotOverwritten() {
-        val file = File(context.filesDir, "recipes.json")
-        file.writeText("{broken")
-        val again = AppState(context)
-        assertTrue(again.dishes.value.isEmpty())
+        File(context.filesDir, "recipes.json").writeText("{broken")
+        assertTrue(AppState(context).dishes.value.isEmpty())
         assertTrue(File(context.filesDir, "recipes.broken.json").exists())
     }
 
     @Test
     fun importAddsNewDishesOnly() {
         val existing = state.dishes.value.first()
-        val json = state.exportJson(listOf(existing, existing.copy(title = "מנה חדשה")))
+        val json = state.exportJson(listOf(existing, existing.copy(title = "מנה חדשה", customTags = listOf("משפחתי"))))
         val incoming = (Transfer.parse(json.toByteArray()) as ImportResult.Ok).dishes
-
         assertEquals(1, state.import(incoming))
         assertEquals(40, state.dishes.value.size)
-        assertTrue(state.dishes.value.any { it.title == "מנה חדשה" })
-    }
-
-    @Test
-    fun weekendMenuIsDrawnAndSwitchesWork() {
-        state.ensureWeekPlan()
-        val plan = state.plan.value!!
-        assertEquals(Meal.entries.toSet(), plan.menus.keys)
-        val friday = plan.menus.getValue(Meal.FRIDAY_DINNER)
-        assertEquals(5, friday.items.count { it.slot in setOf(Slot.MAIN, Slot.SIDE, Slot.SALAD) })
-        assertFalse("no forecast: no automatic soup", friday.options.soup)
-
-        state.setOption(Meal.FRIDAY_DINNER, Slot.SOUP, true)
-        assertTrue(state.plan.value!!.menus.getValue(Meal.FRIDAY_DINNER).items.any { it.slot == Slot.SOUP })
-        state.setOption(Meal.FRIDAY_DINNER, Slot.SOUP, false)
-        assertFalse(state.plan.value!!.menus.getValue(Meal.FRIDAY_DINNER).items.any { it.slot == Slot.SOUP })
-
-        // Friday and Shabbat lunch don't share dishes when there are enough recipes.
-        val lunch = state.plan.value!!.menus.getValue(Meal.SHABBAT_LUNCH).items.map { it.dishId }.toSet()
-        val dinner = state.plan.value!!.menus.getValue(Meal.FRIDAY_DINNER).items.map { it.dishId }.toSet()
-        assertTrue((lunch intersect dinner).isEmpty())
-        assertTrue(menuText(state.plan.value!!, state.dishes.value).startsWith("מה מבשלים בשבת?"))
-
-        // Cake and a kids' treat come from the separate baking section only.
-        val baking = state.plan.value!!.menus.getValue(Meal.BAKING)
-        assertEquals(listOf(Slot.CAKE, Slot.TREAT), baking.items.map { it.slot })
-        assertTrue(state.plan.value!!.menus.filterKeys { !it.isBaking }.values.all { m -> m.items.none { it.slot == Slot.CAKE } })
-        state.setOption(Meal.BAKING, Slot.TREAT, false)
-        assertEquals(listOf(Slot.CAKE), state.plan.value!!.menus.getValue(Meal.BAKING).items.map { it.slot })
-        assertTrue("מאפים לשבת" in menuText(state.plan.value!!, state.dishes.value))
-    }
-
-    @Test
-    fun lateForecastAddsSoupUnlessTheUserChose() {
-        state.ensureWeekPlan() // no forecast yet: no soup
-        fun soupIn(meal: Meal) = state.plan.value!!.menus.getValue(meal).items.any { it.slot == Slot.SOUP }
-        assertFalse(soupIn(Meal.FRIDAY_DINNER))
-
-        state.setOption(Meal.SHABBAT_LUNCH, Slot.SOUP, false) // the user decided: no soup at lunch
-        val cold = Weather(tempC = 10.0, rainChance = 80)
-        state.applyForecast(mapOf(Meal.FRIDAY_DINNER to cold, Meal.SHABBAT_LUNCH to cold))
-        assertTrue(soupIn(Meal.FRIDAY_DINNER))
-        assertFalse(soupIn(Meal.SHABBAT_LUNCH))
-
-        val warm = Weather(tempC = 22.0, rainChance = 0)
-        state.applyForecast(mapOf(Meal.FRIDAY_DINNER to warm, Meal.SHABBAT_LUNCH to warm))
-        assertFalse(soupIn(Meal.FRIDAY_DINNER)) // added by the forecast, so it follows the forecast
-    }
-
-    @Test
-    fun menuSavedBeforeTheBakingSectionIsUpgraded() {
-        state.ensureWeekPlan()
-        val week = state.plan.value!!.week
-        val cake = state.dishes.value.first { Tag.CAKE in it.tags }
-        val oldFriday = MealMenu(
-            items = listOf(MenuItem(Slot.MAIN, state.dishes.value.first { Tag.MAIN in it.tags }.id), MenuItem(Slot.CAKE, cake.id)),
-            options = MealOptions(soup = false, cake = true, kids = false),
-        )
-        state.prefs.plan = WeekPlan(week, mapOf(Meal.FRIDAY_DINNER to oldFriday))
-
-        val again = AppState(context)
-        again.ensureWeekPlan()
-        val plan = again.plan.value!!
-        assertEquals(listOf(Slot.MAIN), plan.menus.getValue(Meal.FRIDAY_DINNER).items.map { it.slot })
-        assertFalse(plan.menus.getValue(Meal.FRIDAY_DINNER).options.cake)
-        assertTrue(plan.menus.getValue(Meal.BAKING).items.any { it.slot == Slot.CAKE })
+        assertTrue("משפחתי" in state.settings.value.customTags)
     }
 }

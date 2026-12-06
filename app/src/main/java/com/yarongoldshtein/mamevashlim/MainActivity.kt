@@ -25,7 +25,12 @@ import kotlinx.coroutines.withContext
 
 sealed interface Screen {
     data object Welcome : Screen
+    /** The start screen: which occasions need a menu. */
+    data object Occasions : Screen
+    data class Quantities(val occasions: Set<Meal>, val editing: Boolean) : Screen
     data object Menu : Screen
+    data object Saved : Screen
+    data class SavedMenu(val name: String) : Screen
     data object Recipes : Screen
     data object Settings : Screen
     data class Detail(val id: String) : Screen
@@ -89,7 +94,7 @@ fun importErrorText(error: ImportError) = when (error) {
 fun App(state: AppState, incomingFile: MutableStateFlow<Uri?>) {
     val context = LocalContext.current
     val stack = remember {
-        mutableStateListOf<Screen>(if (state.settings.value.welcomeSeen) Screen.Menu else Screen.Welcome)
+        mutableStateListOf<Screen>(if (state.settings.value.welcomeSeen) Screen.Occasions else Screen.Welcome)
     }
     fun go(screen: Screen) = stack.add(screen)
     fun back() {
@@ -115,13 +120,47 @@ fun App(state: AppState, incomingFile: MutableStateFlow<Uri?>) {
     when (val screen = stack.last()) {
         Screen.Welcome -> WelcomeScreen(onDone = {
             state.updateSettings { it.copy(welcomeSeen = true) }
-            replaceTop(Screen.Menu)
+            replaceTop(Screen.Occasions)
         })
+        Screen.Occasions -> OccasionsScreen(
+            state = state,
+            onNext = { go(Screen.Quantities(it, editing = false)) },
+            onContinue = { go(Screen.Menu) },
+            onRecipes = { go(Screen.Recipes) },
+            onSaved = { go(Screen.Saved) },
+            onSettings = { go(Screen.Settings) },
+        )
+        is Screen.Quantities -> QuantitiesScreen(
+            state = state,
+            occasions = screen.occasions,
+            editing = screen.editing,
+            onBack = ::back,
+            // A new menu replaces this screen; editing returns to the menu it came from.
+            onDone = { if (screen.editing) back() else replaceTop(Screen.Menu) },
+        )
         Screen.Menu -> MenuScreen(
             state = state,
+            onBack = ::back,
+            onDish = { go(Screen.Detail(it)) },
+            onEditQuantities = {
+                val occasions = state.current.value?.setup?.occasions ?: Meal.entries.toSet()
+                go(Screen.Quantities(occasions, editing = true))
+            },
+            onSaved = { go(Screen.Saved) },
             onRecipes = { go(Screen.Recipes) },
             onSettings = { go(Screen.Settings) },
+        )
+        Screen.Saved -> SavedListScreen(state = state, onBack = ::back, onOpen = { go(Screen.SavedMenu(it)) })
+        is Screen.SavedMenu -> SavedMenuScreen(
+            state = state,
+            name = screen.name,
+            onBack = ::back,
             onDish = { go(Screen.Detail(it)) },
+            onUse = {
+                // Back to the start screen, then on to the menu.
+                while (stack.size > 1) stack.removeAt(stack.lastIndex)
+                go(Screen.Menu)
+            },
         )
         Screen.Recipes -> RecipesScreen(
             state = state,

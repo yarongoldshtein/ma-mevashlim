@@ -7,14 +7,14 @@ import java.net.URI
 @Serializable
 enum class Tag(val label: String) {
     FRIDAY_DINNER("ערב שישי"),
-    SHABBAT_LUNCH("צהרי שבת"),
+    SHABBAT_LUNCH("שבת בצהריים"),
     MAIN("עיקרית"),
     SIDE("תוספת"),
     SALAD("סלט"),
     SOUP("מרק"),
     CAKE("עוגה"),
     /** Something baked or fried for the children (pancakes, muffins…). */
-    TREAT("פינוק לילדים"),
+    TREAT("מאפים לילדים"),
     KIDS("מתאים לילדים"),
     FISH("דגים"),
     WINTER("חורפי"),
@@ -49,7 +49,7 @@ data class Dish(
 @Serializable
 enum class Meal(val label: String, val tag: Tag?) {
     FRIDAY_DINNER("ליל שישי", Tag.FRIDAY_DINNER),
-    SHABBAT_LUNCH("צהרי שבת", Tag.SHABBAT_LUNCH),
+    SHABBAT_LUNCH("שבת בצהריים", Tag.SHABBAT_LUNCH),
     BAKING("מאפים לשבת", null),
     ;
 
@@ -65,7 +65,7 @@ enum class Slot(val label: String) {
     SIDE("תוספת"),
     SALAD("סלט"),
     CAKE("עוגה"),
-    TREAT("פינוק"),
+    TREAT("מאפה לילדים"),
 }
 
 /** Meat and dairy never meet, and neither do fish and meat. */

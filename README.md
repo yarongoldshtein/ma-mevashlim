@@ -4,20 +4,23 @@ An Android app that draws what to cook for Friday-night dinner and Shabbat lunch
 
 ## Features
 
-- **This week's menu** – a drawn menu for ליל שישי and צהרי שבת, plus a separate מאפים לשבת section with a cake and a baked or fried kids' treat (פינוק לילדים). Redraw a whole section or swap a single dish, and turn soup and a kids' dish (meals) or cake and the treat (baking) on or off. Share the menu as text (WhatsApp, email…).
+- **Start: occasions** – choose which occasions need a menu: ליל שישי, שבת בצהריים and/or מאפים לשבת (a cake and something baked or fried for the kids). If a menu is in progress, "חזרה לתפריט הנוכחי" goes straight back to it.
+- **Quantities** – how many mains, sides, salads, kids' dishes and soups (or soup by the weather) each meal gets, and how many cakes and kids' bakes; optionally "רק מנות:" a diet tag such as ללא גלוטן for the whole menu. The numbers are remembered.
+- **The menu** – per dish: lock / unlock it, choose a dish yourself (it's locked automatically), or swap it. Redraw one occasion or "הגרלה מחדש לכל התפריט"; locked dishes always stay. Change the quantities later without losing locked dishes. Share the menu as text (WhatsApp, email…).
+- **Saved menus** – "שמירה" saves the menu under a name (default "תפריט" + date and time; a name that already exists gets "(1)", "(2)"…) and releases every lock. "תפריטים קודמים" lists them: view, share, delete, or use one again.
 - **Drawing rules**
-  - Each meal gets the courses set in Settings (default: 1 main, 2 sides, 2 salads).
-  - Meat and dairy never meet in one meal, and fish never meets meat.
-  - No dish twice in a meal; the weekend and the last two weeks are avoided when possible.
+  - Meat and dairy never meet in one meal, and fish never meets meat. Hand-picked dishes can't clash with a locked dish; unlocked dishes that clash are redrawn.
+  - No dish twice in an occasion; the rest of the weekend and dishes from menus saved in the last two weeks are avoided when possible.
   - If a course has no suitable dish, the menu says what's missing.
 - **Weather** – with the approximate-location permission, the weekend forecast (Open-Meteo) decides:
   - cold (≤18° or rain) suggests soup and allows winter (חורפי) dishes, not summer (קיצי) ones;
   - hot (≥25°) allows summer dishes, not winter ones;
   - in between, or without location/internet, all dishes are allowed and soup is your choice.
   Off-season dishes are used only when nothing else fits, marked "(לא עונתי)". Thresholds are adjustable in Settings.
-- **My recipes** – search, filter by tag, add, edit and delete. Each dish has a title, built-in tags (meal, course, kids' treat, kid-friendly, fish, season), your own tags, kashrut (בשרי/חלבי/פרווה), free text for ingredients and preparation, a link that opens in the browser, and a picture from the gallery or camera.
+- **My recipes** – search, filter by tag, add, edit and delete. Each dish has a title, built-in tags (meal, course, kids' bakes, kid-friendly, fish, season), your own tags, kashrut (בשרי/חלבי/פרווה), free text for ingredients and preparation, a link that opens in the browser, and a picture from the gallery or camera.
+- **Tags** – טבעוני, צמחוני and ללא גלוטן come built in; add, rename or delete tags in Settings (renaming and deleting update every recipe).
 - **Export and import** – export all recipes or a selection (long-press) to one file, including pictures. Share it or save it to a folder; open it on another phone with "Open with" or the app's import. A preview lets you choose what to add; identical dishes are skipped and name clashes renamed.
-- **39 sample recipes** – well-rated kosher recipes (mostly 10 דקות and Foody, one Niki B), each with a link to the original, the ingredients, and short steps written in our own words.
+- **39 sample recipes** – kosher Shabbat classics with ingredients and short steps written in our own words, tagged טבעוני / צמחוני / ללא גלוטן where the ingredients clearly allow it.
 
 ## Privacy
 

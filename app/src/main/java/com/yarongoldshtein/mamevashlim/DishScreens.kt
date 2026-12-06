@@ -161,6 +161,7 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
     var kashrut by rememberSaveable { mutableStateOf(original?.kashrut ?: Kashrut.PARVE) }
     var tags by remember { mutableStateOf(original?.tags ?: emptySet()) }
     var customTags by remember { mutableStateOf(original?.customTags ?: emptyList()) }
+    val allCustomTags = state.settings.collectAsState().value.customTags
     var newTag by rememberSaveable { mutableStateOf("") }
     var image by rememberSaveable { mutableStateOf(original?.image) }
     var titleError by remember { mutableStateOf(false) }
@@ -251,12 +252,12 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
                         label = { Text(tag.label) },
                     )
                 }
-                customTags.forEach { custom ->
-                    InputChip(
-                        selected = true,
-                        onClick = { customTags = customTags - custom },
+                // The user's own tags (managed in Settings), plus any on this dish that aren't listed.
+                (allCustomTags + customTags).distinct().forEach { custom ->
+                    FilterChip(
+                        selected = custom in customTags,
+                        onClick = { customTags = if (custom in customTags) customTags - custom else customTags + custom },
                         label = { Text(custom) },
-                        trailingIcon = { Icon(Icons.Filled.Close, "הסרת $custom") },
                     )
                 }
             }

@@ -8,10 +8,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -70,7 +71,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 fun RecipesScreen(
     state: AppState,
@@ -83,7 +84,9 @@ fun RecipesScreen(
     val scope = rememberCoroutineScope()
     val dishes by state.dishes.collectAsState()
     var query by rememberSaveable { mutableStateOf("") }
-    var filters by remember { mutableStateOf(setOf<Tag>()) }
+    val settings by state.settings.collectAsState()
+    /** Selected tag labels: built-in and the user's own. */
+    var filters by remember { mutableStateOf(setOf<String>()) }
     var selected by remember { mutableStateOf(setOf<String>()) }
     var menuOpen by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf<List<Dish>?>(null) }
@@ -91,7 +94,7 @@ fun RecipesScreen(
 
     val shown = dishes.filter { d ->
         (query.isBlank() || d.title.contains(query.trim()) || d.customTags.any { it.contains(query.trim()) }) &&
-            filters.all { it in d.tags }
+            filters.all { label -> label in d.customTags || d.tags.any { it.label == label } }
     }
 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -171,18 +174,20 @@ fun RecipesScreen(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             )
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // Small chips that wrap onto a few rows instead of one long scrolling line.
+            FlowRow(
+                modifier = Modifier.padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Tag.entries.forEach { tag ->
-                    FilterChip(
-                        selected = tag in filters,
-                        onClick = { filters = if (tag in filters) filters - tag else filters + tag },
-                        label = { Text(tag.label) },
-                    )
+                val labels = Tag.entries.map { it.label } + settings.customTags
+                labels.forEach { label ->
+                    TagChip(label, selected = label in filters) {
+                        filters = if (label in filters) filters - label else filters + label
+                    }
                 }
             }
+            Spacer(Modifier.height(4.dp))
             if (shown.isEmpty()) {
                 Column(
                     Modifier.fillMaxSize().padding(32.dp),
@@ -229,7 +234,7 @@ fun RecipesScreen(
                         Column(Modifier.weight(1f)) {
                             Text(dish.title, style = MaterialTheme.typography.bodyLarge)
                             Text(
-                                (listOf(dish.kashrut.label) + dish.tags.sortedBy { it.ordinal }.map { it.label })
+                                (listOf(dish.kashrut.label) + dish.tags.sortedBy { it.ordinal }.map { it.label } + dish.customTags)
                                     .joinToString(" · "),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -268,7 +273,28 @@ fun RecipesScreen(
     }
 }
 
-fun exportFileName() = "מתכונים-${LocalDate.now()}.json"
+/** A compact filter chip: smaller than the standard one so many tags fit in a few rows. */
+@Composable
+private fun TagChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    // A plain clickable Surface: the clickable overload would pad every chip to 48dp tall.
+    androidx.compose.material3.Surface(
+        modifier = Modifier.clip(RoundedCornerShape(14.dp)).combinedClickable(onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        ),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+    }
+}
+
+fun exportFileName() ="מתכונים-${LocalDate.now()}.json"
 
 /** Writes the export to the app's cache and opens the share sheet for it. */
 private suspend fun shareExport(context: Context, state: AppState, dishes: List<Dish>) {

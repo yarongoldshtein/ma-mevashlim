@@ -67,13 +67,10 @@ class RulesTest {
     }
 
     @Test
-    fun historyKeepsTwoWeeksForAvoiding() {
-        val history = emptyList<HistoryEntry>()
-            .record(WeekPlan("2026-11-20", mapOf(Meal.FRIDAY_DINNER to MealMenu(listOf(MenuItem(Slot.MAIN, "old"))))))
-            .record(WeekPlan("2026-11-27", mapOf(Meal.FRIDAY_DINNER to MealMenu(listOf(MenuItem(Slot.MAIN, "a"))))))
-            .record(WeekPlan("2026-12-04", mapOf(Meal.SHABBAT_LUNCH to MealMenu(listOf(MenuItem(Slot.MAIN, "b"))))))
-            .record(WeekPlan("2026-12-11", mapOf(Meal.FRIDAY_DINNER to MealMenu(listOf(MenuItem(Slot.MAIN, "now"))))))
-        assertEquals(setOf("a", "b"), history.recentBefore("2026-12-11"))
-        assertEquals(4, history.size)
+    fun menuNamesAreUnique() {
+        assertEquals("תפריט", uniqueName(listOf("אחר"), "תפריט"))
+        assertEquals("תפריט (1)", uniqueName(listOf("תפריט"), "תפריט"))
+        assertEquals("תפריט (3)", uniqueName(listOf("תפריט", "תפריט (1)", "תפריט (2)"), "תפריט"))
+        assertTrue(defaultMenuName(0).matches(Regex("תפריט \\d{2}/\\d{2}/\\d{4} \\d{2}:\\d{2}")))
     }
 }

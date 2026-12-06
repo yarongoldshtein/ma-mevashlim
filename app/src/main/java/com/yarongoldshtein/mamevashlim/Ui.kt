@@ -100,18 +100,52 @@ fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, desc
     }
 }
 
-/** Plain-text menu for sharing (WhatsApp, email…). */
-fun menuText(plan: WeekPlan, dishes: List<Dish>): String {
+/** Plain-text menu for sharing (WhatsApp, email…). [occasions] maps each occasion to slot/title pairs. */
+fun menuText(title: String, occasions: Map<Meal, List<Pair<Slot, String>>>): String = buildString {
+    append(title).append("\n")
+    for (meal in Meal.entries) {
+        val items = occasions[meal] ?: continue
+        append("\n").append(meal.label).append(":\n")
+        for ((slot, dish) in items) append("• ").append(slot.label).append(": ").append(dish).append("\n")
+    }
+}.trimEnd()
+
+fun currentMenuText(menu: CurrentMenu, dishes: List<Dish>): String {
     val byId = dishes.associateBy { it.id }
-    return buildString {
-        append("מה מבשלים בשבת?\n")
-        for (meal in Meal.entries) {
-            val menu = plan.menus[meal] ?: continue
-            append("\n").append(meal.label).append(":\n")
-            for (item in menu.items) {
-                val title = byId[item.dishId]?.title ?: continue
-                append("• ").append(item.slot.label).append(": ").append(title).append("\n")
-            }
-        }
-    }.trimEnd()
+    return menuText("מה מבשלים בשבת?", menu.menus.mapValues { (_, m) ->
+        m.items.mapNotNull { item -> byId[item.dishId]?.let { item.slot to it.title } }
+    })
+}
+
+fun savedMenuText(menu: SavedMenu): String =
+    menuText(menu.name, menu.menus.mapValues { (_, items) -> items.map { it.slot to it.title } })
+
+fun shareText(context: Context, text: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text)
+    context.startActivity(Intent.createChooser(send, "שיתוף התפריט"))
+}
+
+/** A row of "−  value  +" for a number in [range]. */
+@Composable
+fun Stepper(label: String, value: Int, range: IntRange, step: Int = 1, suffix: String = "", onChange: (Int) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        androidx.compose.material3.OutlinedButton(
+            onClick = { onChange((value - step).coerceIn(range)) },
+            enabled = value - step >= range.first,
+        ) { Text("−") }
+        Text(
+            "$value$suffix",
+            Modifier.width(56.dp),
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            style = MaterialTheme.typography.titleMedium,
+        )
+        androidx.compose.material3.OutlinedButton(
+            onClick = { onChange((value + step).coerceIn(range)) },
+            enabled = value + step <= range.last,
+        ) { Text("+") }
+    }
 }

@@ -8,8 +8,12 @@ import java.io.File
 import java.time.LocalDateTime
 import java.util.UUID
 
-/** App-wide state: recipes, this weekend's menu and the forecast. */
-class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner()) {
+/** App-wide state: recipes, the menu being worked on, saved menus, settings and the forecast. */
+class AppState(
+    context: Context,
+    private val planner: MenuPlanner = MenuPlanner(),
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val appContext = context.applicationContext
     val prefs = Prefs(appContext)
     val images = Images(appContext)
@@ -21,8 +25,15 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
     private val _settings = MutableStateFlow(prefs.settings)
     val settings: StateFlow<Settings> = _settings.asStateFlow()
 
-    private val _plan = MutableStateFlow(prefs.plan)
-    val plan: StateFlow<WeekPlan?> = _plan.asStateFlow()
+    private val _setup = MutableStateFlow(prefs.setup)
+    /** The last setup, offered as the starting point for a new menu. */
+    val setup: StateFlow<Setup> = _setup.asStateFlow()
+
+    private val _current = MutableStateFlow(prefs.current)
+    val current: StateFlow<CurrentMenu?> = _current.asStateFlow()
+
+    private val _saved = MutableStateFlow(prefs.saved)
+    val saved: StateFlow<List<SavedMenu>> = _saved.asStateFlow()
 
     /** Null: no forecast (no location permission or no internet). */
     private val _weather = MutableStateFlow<Map<Meal, Weather>?>(null)
@@ -62,6 +73,7 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
         val old = dish(withId.id)
         if (old?.image != null && old.image != withId.image) images.delete(old.image)
         update(_dishes.value.filter { it.id != withId.id } + withId)
+        rememberTags(withId.customTags)
         return withId
     }
 
@@ -78,6 +90,7 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
             val resolved = Transfer.resolve(list, incoming.dish) ?: continue
             val image = incoming.imageBytes?.let { images.saveFromBytes(it) }
             list = list + resolved.copy(id = UUID.randomUUID().toString(), image = image)
+            rememberTags(resolved.customTags)
             added++
         }
         update(list)
@@ -92,12 +105,53 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
         _dishes.value = sorted
     }
 
-    // ---- Settings ----
+    // ---- Settings and tags ----
 
     fun updateSettings(change: (Settings) -> Settings) {
         val next = change(_settings.value)
         prefs.settings = next
         _settings.value = next
+    }
+
+    /** New tags used on a recipe join the list in Settings. */
+    private fun rememberTags(tags: List<String>) {
+        val known = _settings.value.customTags
+        val fresh = tags.filter { it !in known }
+        if (fresh.isNotEmpty()) updateSettings { it.copy(customTags = it.customTags + fresh) }
+    }
+
+    /** Adds a tag. Returns false if it's empty or already exists (including built-in tags). */
+    fun addTag(name: String): Boolean {
+        val tag = name.trim().take(30)
+        if (tag.isEmpty() || tag in _settings.value.customTags || Tag.entries.any { it.label == tag }) return false
+        updateSettings { it.copy(customTags = it.customTags + tag) }
+        return true
+    }
+
+    /** Renames a tag everywhere: the list, every recipe, and the diet filter. */
+    fun renameTag(old: String, new: String): Boolean {
+        val tag = new.trim().take(30)
+        if (tag.isEmpty() || tag == old) return false
+        if (tag in _settings.value.customTags || Tag.entries.any { it.label == tag }) return false
+        updateSettings { s -> s.copy(customTags = s.customTags.map { if (it == old) tag else it }) }
+        update(_dishes.value.map { d -> d.copy(customTags = d.customTags.map { if (it == old) tag else it }.distinct()) })
+        replaceDietTag(old, tag)
+        return true
+    }
+
+    /** Removes a tag from the list and from every recipe. */
+    fun deleteTag(name: String) {
+        updateSettings { s -> s.copy(customTags = s.customTags - name) }
+        update(_dishes.value.map { d -> d.copy(customTags = d.customTags - name) })
+        replaceDietTag(name, null)
+    }
+
+    fun recipesWithTag(name: String): Int = _dishes.value.count { name in it.customTags }
+
+    private fun replaceDietTag(old: String, new: String?) {
+        fun Set<String>.swap() = if (old in this) (this - old) + listOfNotNull(new) else this
+        storeSetup(_setup.value.copy(diet = _setup.value.diet.swap()))
+        _current.value?.let { storeCurrent(it.copy(setup = it.setup.copy(diet = it.setup.diet.swap()))) }
     }
 
     // ---- Weather ----
@@ -113,27 +167,33 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
     }
 
     /**
-     * Stores the forecast and, for meals whose soup switch the user hasn't touched, adds or
-     * removes the soup to match it (e.g. the forecast arrived after the menu was drawn).
+     * Stores the forecast. Occasions whose soup follows the weather get a soup added or
+     * removed to match (e.g. the forecast arrived after the menu was drawn).
      */
     fun applyForecast(weather: Map<Meal, Weather>?) {
         _weather.value = weather
-        val plan = _plan.value ?: return
-        if (weather == null || plan.week != currentWeek()) return // last week's menu is replaced anyway
-        var next = plan
-        for ((meal, menu) in plan.menus) {
-            if (meal.isBaking || menu.options.soupTouched) continue
-            val climate = climate(meal) ?: continue
-            val wanted = soupSuggested(climate)
-            if (wanted == menu.options.soup) continue
-            val changed = if (wanted) {
-                planner.addSlot(_dishes.value, menu, meal, Slot.SOUP, climate, recent(), otherMealDishes(next, meal))
-            } else {
-                planner.removeSlot(menu, Slot.SOUP)
-            }
-            next = next.copy(menus = next.menus + (meal to changed.copy(options = menu.options.copy(soup = wanted))))
+        val menu = _current.value ?: return
+        if (weather == null) return
+        var next = menu
+        for ((meal, mealMenu) in menu.menus) {
+            if (meal.isBaking || !menu.setup.quantities(meal).autoSoup) continue
+            val wanted = soupCount(meal, menu.setup)
+            val soups = mealMenu.items.count { it.slot == Slot.SOUP } + mealMenu.missing.count { it == Slot.SOUP }
+            if (wanted == soups) continue
+            // Only the soup changes: every other dish stays as drawn.
+            var extra = soups - wanted
+            val keep = mealMenu.items.reversed().filter { item ->
+                val drop = extra > 0 && item.slot == Slot.SOUP && !item.locked
+                if (drop) extra--
+                !drop
+            }.reversed()
+            val changed = planner.plan(
+                _dishes.value, meal, slots(meal, menu.setup), climate(meal), recent(), elsewhere(next, meal),
+                menu.setup.diet, keep = keep,
+            )
+            next = next.copy(menus = next.menus + (meal to changed))
         }
-        if (next != plan) store(next)
+        if (next != menu) storeCurrent(next)
     }
 
     /** Baking follows Friday's weather (e.g. a winter apple cake when it's cold). */
@@ -142,109 +202,140 @@ class AppState(context: Context, private val planner: MenuPlanner = MenuPlanner(
         return climateOf(_weather.value?.get(forecastMeal), _settings.value.rules)
     }
 
-    // ---- Menu ----
-
-    private fun currentWeek() = weekKey(LocalDateTime.now())
-
-    private fun recent(): Set<String> = prefs.history.recentBefore(currentWeek())
-
-    /** The other meal's dishes, so the weekend doesn't repeat itself. */
-    private fun otherMealDishes(plan: WeekPlan?, meal: Meal): Set<String> =
-        plan?.menus?.filterKeys { it != meal }?.values?.flatMap { m -> m.items.map { it.dishId } }?.toSet().orEmpty()
-
-    /**
-     * Draws a new menu for this weekend if there is none yet (or last week's is still saved).
-     * A menu saved before the baking section existed gets its cake moved out of the meals.
-     */
-    fun ensureWeekPlan() {
-        val week = currentWeek()
-        val saved = _plan.value
-        if (saved?.week == week) {
-            val upgraded = upgrade(saved)
-            if (upgraded != saved) store(upgraded)
-            return
-        }
-        var plan = WeekPlan(week)
-        for (meal in Meal.entries) {
-            plan = plan.copy(menus = plan.menus + (meal to drawMeal(meal, plan, defaultOptions(meal))))
-        }
-        store(plan)
+    fun soupCount(meal: Meal, setup: Setup): Int {
+        val q = setup.quantities(meal)
+        return if (q.autoSoup) (if (soupSuggested(climate(meal))) 1 else 0) else q.soups
     }
 
-    private fun upgrade(plan: WeekPlan): WeekPlan {
-        var next = plan
-        for ((meal, menu) in plan.menus) {
-            if (!meal.isBaking && (menu.options.cake || menu.items.any { it.slot == Slot.CAKE })) {
-                val cleaned = planner.removeSlot(menu, Slot.CAKE).copy(options = menu.options.copy(cake = false))
-                next = next.copy(menus = next.menus + (meal to cleaned))
-            }
-        }
-        if (Meal.BAKING !in next.menus) {
-            val baking = drawMeal(Meal.BAKING, next, defaultOptions(Meal.BAKING))
-            next = next.copy(menus = next.menus + (Meal.BAKING to baking))
-        }
-        return next
-    }
+    // ---- The current menu ----
 
-    fun defaultOptions(meal: Meal): MealOptions {
-        val s = _settings.value
-        return if (meal.isBaking) {
-            MealOptions(soup = false, cake = s.cakeByDefault, kids = false, treat = s.treatByDefault)
-        } else {
-            MealOptions(soup = soupSuggested(climate(meal)), cake = false, kids = s.kidsByDefault)
-        }
-    }
+    private fun recent(): Set<String> = _saved.value.recentDishes(clock())
 
-    private fun drawMeal(meal: Meal, plan: WeekPlan, options: MealOptions): MealMenu =
+    /** Dishes in the menu's other occasions, so the weekend doesn't repeat itself. */
+    private fun elsewhere(menu: CurrentMenu, meal: Meal): Set<String> =
+        menu.menus.filterKeys { it != meal }.values.flatMap { m -> m.items.map { it.dishId } }.toSet()
+
+    private fun slots(meal: Meal, setup: Setup) = slotsFor(meal, setup.quantities(meal), soupCount(meal, setup))
+
+    /** Draws one occasion, keeping its locked dishes. */
+    private fun drawOccasion(meal: Meal, menu: CurrentMenu, existing: MealMenu?): MealMenu =
         planner.plan(
             dishes = _dishes.value,
             meal = meal,
-            courses = _settings.value.courses(meal),
-            options = options,
+            slots = slots(meal, menu.setup),
             climate = climate(meal),
             recent = recent(),
-            avoid = otherMealDishes(plan, meal),
+            avoid = elsewhere(menu, meal),
+            diet = menu.setup.diet,
+            keep = existing?.items?.filter { it.locked }.orEmpty(),
         )
 
-    fun redraw(meal: Meal) = editPlan { plan ->
-        val options = plan.menus[meal]?.options ?: defaultOptions(meal)
-        drawMeal(meal, plan, options).let { plan.copy(menus = plan.menus + (meal to it)) }
-    }
-
-    fun replace(meal: Meal, index: Int) = editPlan { plan ->
-        val menu = plan.menus[meal] ?: return@editPlan plan
-        val next = planner.replace(_dishes.value, menu, meal, index, climate(meal), recent(), otherMealDishes(plan, meal))
-        plan.copy(menus = plan.menus + (meal to next))
-    }
-
-    /** Turns soup / kids' dish (meals) or cake / kids' treat (baking) on or off. */
-    fun setOption(meal: Meal, slot: Slot, on: Boolean) = editPlan { plan ->
-        val menu = plan.menus[meal] ?: return@editPlan plan
-        val options = when (slot) {
-            Slot.SOUP -> menu.options.copy(soup = on, soupTouched = true)
-            Slot.CAKE -> menu.options.copy(cake = on)
-            Slot.KIDS -> menu.options.copy(kids = on)
-            Slot.TREAT -> menu.options.copy(treat = on)
-            else -> menu.options
+    /** Draws a new menu, or (when [keepLocks]) re-draws the current one with a new setup. */
+    fun createMenu(setup: Setup, keepLocks: Boolean = false) {
+        storeSetup(setup)
+        val old = _current.value.takeIf { keepLocks }
+        var menu = CurrentMenu(setup)
+        for (meal in Meal.entries.filter { it in setup.occasions }) {
+            menu = menu.copy(menus = menu.menus + (meal to drawOccasion(meal, menu, old?.menus?.get(meal))))
         }
-        val changed = if (on) {
-            planner.addSlot(_dishes.value, menu, meal, slot, climate(meal), recent(), otherMealDishes(plan, meal))
-        } else {
-            planner.removeSlot(menu, slot)
+        storeCurrent(menu)
+    }
+
+    /** Redraws every unlocked dish in the whole menu. */
+    fun redrawAll() = editCurrent { menu ->
+        var next = menu.copy(menus = emptyMap())
+        for (meal in menu.menus.keys.sortedBy { it.ordinal }) {
+            next = next.copy(menus = next.menus + (meal to drawOccasion(meal, next, menu.menus[meal])))
         }
-        plan.copy(menus = plan.menus + (meal to changed.copy(options = options)))
+        next
     }
 
-    private fun editPlan(change: (WeekPlan) -> WeekPlan) {
-        ensureWeekPlan()
-        val plan = _plan.value ?: return
-        store(change(plan))
+    fun redraw(meal: Meal) = editCurrent { menu ->
+        menu.copy(menus = menu.menus + (meal to drawOccasion(meal, menu, menu.menus[meal])))
     }
 
-    private fun store(plan: WeekPlan) {
-        prefs.plan = plan
-        prefs.history = prefs.history.record(plan)
-        _plan.value = plan
+    fun replace(meal: Meal, index: Int) = editMeal(meal) { menu, m ->
+        planner.replace(_dishes.value, m, meal, index, climate(meal), recent(), elsewhere(menu, meal), menu.setup.diet)
+    }
+
+    fun setLocked(meal: Meal, index: Int, locked: Boolean) = editMeal(meal) { _, m -> planner.setLocked(m, index, locked) }
+
+    fun choices(meal: Meal, index: Int): List<Choice> {
+        val m = _current.value?.menus?.get(meal) ?: return emptyList()
+        return planner.choices(_dishes.value, m, meal, index)
+    }
+
+    fun choose(meal: Meal, index: Int, dishId: String) = editMeal(meal) { menu, m ->
+        planner.choose(_dishes.value, m, meal, index, dishId, climate(meal), recent(), elsewhere(menu, meal), menu.setup.diet)
+    }
+
+    /**
+     * Saves the current menu under [name] (made unique with "(1)", "(2)"…) and releases
+     * every lock. Returns the name actually used.
+     */
+    fun saveMenu(name: String): String? {
+        val menu = _current.value ?: return null
+        val byId = _dishes.value.associateBy { it.id }
+        val finalName = uniqueName(_saved.value.map { it.name }, name.trim().ifEmpty { defaultMenuName(clock()) })
+        val saved = SavedMenu(
+            name = finalName,
+            savedAtMillis = clock(),
+            menus = menu.menus.mapValues { (_, m) ->
+                m.items.map { SavedItem(it.slot, it.dishId, byId[it.dishId]?.title.orEmpty()) }
+            },
+        )
+        storeSaved(listOf(saved) + _saved.value)
+        storeCurrent(menu.copy(menus = menu.menus.mapValues { (_, m) -> m.copy(items = m.items.map { it.copy(locked = false) }) }))
+        return finalName
+    }
+
+    fun deleteSaved(name: String) = storeSaved(_saved.value.filter { it.name != name })
+
+    /** Makes a saved menu the current one again (dishes since deleted are left out, nothing locked). */
+    fun useSaved(name: String) {
+        val saved = _saved.value.firstOrNull { it.name == name } ?: return
+        val existing = _dishes.value.map { it.id }.toSet()
+        val menus = saved.menus.mapValues { (_, items) ->
+            MealMenu(items.filter { it.dishId in existing }.map { MenuItem(it.slot, it.dishId) })
+        }
+        val quantities = menus.mapValues { (meal, m) ->
+            fun n(slot: Slot) = m.items.count { it.slot == slot }
+            if (meal.isBaking) {
+                Quantities(cakes = n(Slot.CAKE), treats = n(Slot.TREAT))
+            } else {
+                Quantities(
+                    mains = n(Slot.MAIN), sides = n(Slot.SIDE), salads = n(Slot.SALAD), kids = n(Slot.KIDS),
+                    soups = n(Slot.SOUP), autoSoup = false,
+                )
+            }
+        }
+        val setup = Setup(occasions = menus.keys, quantities = _setup.value.quantities + quantities)
+        storeCurrent(CurrentMenu(setup, menus))
+    }
+
+    private fun editCurrent(change: (CurrentMenu) -> CurrentMenu) {
+        val menu = _current.value ?: return
+        storeCurrent(change(menu))
+    }
+
+    private fun editMeal(meal: Meal, change: (CurrentMenu, MealMenu) -> MealMenu) = editCurrent { menu ->
+        val m = menu.menus[meal] ?: return@editCurrent menu
+        menu.copy(menus = menu.menus + (meal to change(menu, m)))
+    }
+
+    private fun storeCurrent(menu: CurrentMenu?) {
+        prefs.current = menu
+        _current.value = menu
+    }
+
+    private fun storeSetup(setup: Setup) {
+        prefs.setup = setup
+        _setup.value = setup
+    }
+
+    private fun storeSaved(list: List<SavedMenu>) {
+        prefs.saved = list
+        _saved.value = list
     }
 
     companion object {
