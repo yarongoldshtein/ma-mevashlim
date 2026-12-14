@@ -73,6 +73,32 @@ class AppStateTest {
     }
 
     @Test
+    fun fridayIsFishAndLunchIsMeatByDefault() {
+        val byId = state.dishes.value.associateBy { it.id }
+        val q = Quantities(mains = 2, sides = 2, salads = 2, kids = 1, autoSoup = false, soups = 1)
+        repeat(10) {
+            state.createMenu(Setup(quantities = Meal.entries.associateWith { q }))
+            val friday = menu(Meal.FRIDAY_DINNER).items.map { it to byId.getValue(it.dishId) }
+            assertTrue(friday.filter { it.first.slot == Slot.MAIN }.all { it.second.isFish })
+            assertTrue("no meat with fish", friday.none { it.second.kashrut == Kashrut.MEAT })
+            assertTrue(menu(Meal.FRIDAY_DINNER).missing.isEmpty())
+
+            val lunch = menu(Meal.SHABBAT_LUNCH).items.map { it to byId.getValue(it.dishId) }
+            assertTrue(lunch.filter { it.first.slot == Slot.MAIN }.all { it.second.kashrut == Kashrut.MEAT })
+            assertTrue("no fish or dairy with meat", lunch.none { it.second.isFish || it.second.kashrut == Kashrut.DAIRY })
+            assertTrue(menu(Meal.SHABBAT_LUNCH).missing.isEmpty())
+        }
+
+        state.updateSettings { it.copy(mainTypes = it.mainTypes + (Meal.FRIDAY_DINNER to MainType.ANY)) }
+        val fridayMains = (0 until 30).map {
+            state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER)))
+            byId.getValue(menu(Meal.FRIDAY_DINNER).items.first { it.slot == Slot.MAIN }.dishId)
+        }
+        assertTrue("no restriction: meat mains come back", fridayMains.any { it.kashrut == Kashrut.MEAT })
+        assertEquals(MainType.ANY, AppState(context).settings.value.mainType(Meal.FRIDAY_DINNER)) // remembered
+    }
+
+    @Test
     fun soupFollowsTheWeatherUnlessSetByHand() {
         state.createMenu(Setup(occasions = setOf(Meal.FRIDAY_DINNER, Meal.SHABBAT_LUNCH)).let {
             it.copy(quantities = it.quantities + (Meal.SHABBAT_LUNCH to Quantities(autoSoup = false, soups = 0)))

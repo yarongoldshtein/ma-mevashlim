@@ -68,6 +68,25 @@ enum class Slot(val label: String) {
     TREAT("מאפה לילדים"),
 }
 
+/** What a meal's main dishes must be, set per meal in Settings (e.g. fish on Friday night). */
+@Serializable
+enum class MainType(val label: String) {
+    ANY("ללא הגבלה"),
+    FISH("דגים"),
+    MEAT("בשרי"),
+    DAIRY("חלבי"),
+    VEGETARIAN("צמחוני"),
+}
+
+/** Only main dishes are restricted by [type]; other slots follow the kashrut rules. */
+fun Dish.fitsMainType(slot: Slot, type: MainType): Boolean = slot != Slot.MAIN || when (type) {
+    MainType.ANY -> true
+    MainType.FISH -> isFish
+    MainType.MEAT -> kashrut == Kashrut.MEAT
+    MainType.DAIRY -> kashrut == Kashrut.DAIRY
+    MainType.VEGETARIAN -> kashrut != Kashrut.MEAT && !isFish
+}
+
 /** Meat and dairy never meet, and neither do fish and meat. */
 fun compatible(a: Dish, b: Dish): Boolean {
     val meatAndDairy = (a.kashrut == Kashrut.MEAT && b.kashrut == Kashrut.DAIRY) ||

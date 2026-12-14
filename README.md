@@ -9,6 +9,7 @@ An Android app that draws what to cook for Friday-night dinner and Shabbat lunch
 - **The menu** – per dish: lock / unlock it, choose a dish yourself (it's locked automatically), or swap it. Redraw one occasion or "הגרלה מחדש לכל התפריט"; locked dishes always stay. Change the quantities later without losing locked dishes. Share the menu as text (WhatsApp, email…).
 - **Saved menus** – "שמירה" saves the menu under a name (default "תפריט" + date and time; a name that already exists gets "(1)", "(2)"…) and releases every lock. "תפריטים קודמים" lists them: view, share, delete, or use one again.
 - **Drawing rules**
+  - Each meal's main dishes are of one type, set in Settings: fish on ליל שישי and meat on שבת בצהריים by default (also dairy, vegetarian, or any).
   - Meat and dairy never meet in one meal, and fish never meets meat. Hand-picked dishes can't clash with a locked dish; unlocked dishes that clash are redrawn.
   - No dish twice in an occasion; the rest of the weekend and dishes from menus saved in the last two weeks are avoided when possible.
   - If a course has no suitable dish, the menu says what's missing.

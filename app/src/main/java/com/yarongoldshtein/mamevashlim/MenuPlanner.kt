@@ -72,6 +72,7 @@ class MenuPlanner(private val random: Random = Random.Default) {
         recent: Set<String> = emptySet(),
         avoid: Set<String> = emptySet(),
         diet: Set<String> = emptySet(),
+        mainType: MainType = MainType.ANY,
         keep: List<MenuItem> = emptyList(),
     ): MealMenu {
         val chosen = keep.toMutableList()
@@ -79,7 +80,7 @@ class MenuPlanner(private val random: Random = Random.Default) {
         keep.forEach { toFill.remove(it.slot) }
         val missing = mutableListOf<Slot>()
         for (slot in toFill) {
-            val pick = pick(slot, dishes, meal, chosen, climate, recent, avoid, diet)
+            val pick = pick(slot, dishes, meal, chosen, climate, recent, avoid, diet, mainType)
             if (pick == null) missing += slot else chosen += pick
         }
         return MealMenu(chosen.sortedBy { it.slot.ordinal }, missing)
@@ -95,7 +96,8 @@ class MenuPlanner(private val random: Random = Random.Default) {
         recent: Set<String> = emptySet(),
         avoid: Set<String> = emptySet(),
         diet: Set<String> = emptySet(),
-    ): MealMenu = plan(dishes, meal, slots, climate, recent, avoid, diet, keep = menu.items.filter { it.locked })
+        mainType: MainType = MainType.ANY,
+    ): MealMenu = plan(dishes, meal, slots, climate, recent, avoid, diet, mainType, keep = menu.items.filter { it.locked })
 
     /** Swaps one unlocked dish for another that fits the same slot and the rest of the occasion. */
     fun replace(
@@ -107,11 +109,12 @@ class MenuPlanner(private val random: Random = Random.Default) {
         recent: Set<String> = emptySet(),
         avoid: Set<String> = emptySet(),
         diet: Set<String> = emptySet(),
+        mainType: MainType = MainType.ANY,
     ): MealMenu {
         val current = menu.items.getOrNull(index) ?: return menu
         if (current.locked) return menu
         val others = menu.items.filterIndexed { i, _ -> i != index }
-        val pick = pick(current.slot, dishes, meal, others, climate, recent, avoid, diet, exclude = current.dishId)
+        val pick = pick(current.slot, dishes, meal, others, climate, recent, avoid, diet, mainType, exclude = current.dishId)
             ?: return menu // nothing else fits; keep the current dish
         return menu.copy(items = menu.items.toMutableList().also { it[index] = pick })
     }
@@ -123,12 +126,18 @@ class MenuPlanner(private val random: Random = Random.Default) {
     }
 
     /** What "choose a dish" offers for [index]: every dish that fits the slot and occasion. */
-    fun choices(dishes: List<Dish>, menu: MealMenu, meal: Meal, index: Int): List<Choice> {
+    fun choices(
+        dishes: List<Dish>,
+        menu: MealMenu,
+        meal: Meal,
+        index: Int,
+        mainType: MainType = MainType.ANY,
+    ): List<Choice> {
         val current = menu.items.getOrNull(index) ?: return emptyList()
         val byId = dishes.associateBy { it.id }
         val lockedOthers = menu.items.filterIndexed { i, it -> i != index && it.locked }.mapNotNull { byId[it.dishId] }
         val usedElsewhere = menu.items.filterIndexed { i, _ -> i != index }.map { it.dishId }.toSet()
-        return dishes.filter { it.fits(current.slot) && it.fits(meal) }.map { d ->
+        return dishes.filter { it.fits(current.slot) && it.fits(meal) && it.fitsMainType(current.slot, mainType) }.map { d ->
             val clash = lockedOthers.firstOrNull { !compatible(it, d) }
             Choice(
                 dish = d,
@@ -155,6 +164,7 @@ class MenuPlanner(private val random: Random = Random.Default) {
         recent: Set<String> = emptySet(),
         avoid: Set<String> = emptySet(),
         diet: Set<String> = emptySet(),
+        mainType: MainType = MainType.ANY,
     ): MealMenu {
         val current = menu.items.getOrNull(index) ?: return menu
         val byId = dishes.associateBy { it.id }
@@ -166,7 +176,7 @@ class MenuPlanner(private val random: Random = Random.Default) {
             item.locked || (item.dishId != dishId && byId[item.dishId]?.let { compatible(it, picked) } == true)
         }
         val slots = menu.items.map { it.slot } + menu.missing
-        return plan(dishes, meal, slots, climate, recent, avoid, diet, keep = keep)
+        return plan(dishes, meal, slots, climate, recent, avoid, diet, mainType, keep = keep)
     }
 
     private fun pick(
@@ -178,6 +188,7 @@ class MenuPlanner(private val random: Random = Random.Default) {
         recent: Set<String>,
         avoid: Set<String>,
         diet: Set<String>,
+        mainType: MainType,
         exclude: String? = null,
     ): MenuItem? {
         val byId = dishes.associateBy { it.id }
@@ -185,7 +196,7 @@ class MenuPlanner(private val random: Random = Random.Default) {
         val taken = chosen.map { it.dishId }.toSet()
         val candidates = dishes.filter { d ->
             d.id !in taken && d.id != exclude && d.fits(slot) && d.fits(meal) &&
-                d.customTags.containsAll(diet) && picked.all { compatible(it, d) }
+                d.customTags.containsAll(diet) && d.fitsMainType(slot, mainType) && picked.all { compatible(it, d) }
         }
         if (candidates.isEmpty()) return null
         // Shuffle, then the first best is random within each preference tier.

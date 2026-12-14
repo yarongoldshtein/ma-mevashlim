@@ -9,7 +9,10 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedCard
@@ -55,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(state: AppState, onBack: () -> Unit) {
     val context = LocalContext.current
@@ -89,6 +92,27 @@ fun SettingsScreen(state: AppState, onBack: () -> Unit) {
         Column(
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
         ) {
+            Text("סוג המנה העיקרית", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "שאר הארוחה מתאים את עצמו: בארוחת דגים לא יהיה בשר, ובארוחה בשרית לא יהיו דגים או חלבי. חל מההגרלה הבאה.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            for (meal in Meal.entries.filter { !it.isBaking }) {
+                Spacer(Modifier.height(8.dp))
+                Text(meal.label, style = MaterialTheme.typography.bodyLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MainType.entries.forEach { type ->
+                        FilterChip(
+                            selected = settings.mainType(meal) == type,
+                            onClick = { state.updateSettings { it.copy(mainTypes = it.mainTypes + (meal to type)) } },
+                            label = { Text(type.label) },
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(Modifier.padding(vertical = 16.dp))
+
             Text("ניהול תגיות", style = MaterialTheme.typography.titleMedium)
             Text(
                 "תגיות כמו טבעוני או ללא גלוטן, לסימון מתכונים ולסינון התפריט.",

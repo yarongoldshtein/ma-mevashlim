@@ -144,6 +144,36 @@ class MenuPlannerTest {
     }
 
     @Test
+    fun mainTypeRestrictsMainsAndTheRestFollowsKashrut() {
+        val dishes = listOf(
+            dish("salmon", Tag.MAIN, Tag.FISH),
+            dish("roast", Tag.MAIN, kashrut = Kashrut.MEAT),
+            dish("lasagna", Tag.MAIN, kashrut = Kashrut.DAIRY),
+            dish("quiche", Tag.MAIN),
+            dish("chickenSoup", Tag.SOUP, kashrut = Kashrut.MEAT),
+            dish("veggieSoup", Tag.SOUP),
+        )
+        val slots = listOf(Slot.MAIN, Slot.SOUP)
+        repeat(30) { seed ->
+            val fish = MenuPlanner(Random(seed)).plan(dishes, meal, slots, null, mainType = MainType.FISH)
+            assertEquals(listOf("salmon", "veggieSoup"), ids(fish)) // no meat soup next to fish
+
+            val meat = MenuPlanner(Random(seed)).plan(dishes, meal, slots, null, mainType = MainType.MEAT)
+            assertEquals("roast", meat.items.first { it.slot == Slot.MAIN }.dishId)
+
+            val veg = MenuPlanner(Random(seed)).plan(dishes, meal, listOf(Slot.MAIN), null, mainType = MainType.VEGETARIAN)
+            assertTrue(ids(veg).single() in setOf("lasagna", "quiche"))
+        }
+        val dairy = MenuPlanner().plan(dishes, meal, listOf(Slot.MAIN), null, mainType = MainType.DAIRY)
+        assertEquals(listOf("lasagna"), ids(dairy))
+        val any = (0 until 50).map { MenuPlanner(Random(it)).plan(dishes, meal, listOf(Slot.MAIN), null).items.single().dishId }
+        assertEquals(setOf("salmon", "roast", "lasagna", "quiche"), any.toSet())
+
+        val menu = MealMenu(listOf(MenuItem(Slot.MAIN, "salmon")))
+        assertEquals(listOf("salmon"), MenuPlanner().choices(dishes, menu, meal, 0, MainType.FISH).map { it.dish.id })
+    }
+
+    @Test
     fun missingSlotsAreReported() {
         val menu = MenuPlanner().plan(listOf(dish("main", Tag.MAIN)), meal, listOf(Slot.MAIN, Slot.SOUP, Slot.SIDE), null)
         assertEquals(listOf("main"), ids(menu))

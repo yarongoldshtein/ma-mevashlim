@@ -189,7 +189,7 @@ class AppState(
             }.reversed()
             val changed = planner.plan(
                 _dishes.value, meal, slots(meal, menu.setup), climate(meal), recent(), elsewhere(next, meal),
-                menu.setup.diet, keep = keep,
+                menu.setup.diet, mainType(meal), keep = keep,
             )
             next = next.copy(menus = next.menus + (meal to changed))
         }
@@ -201,6 +201,9 @@ class AppState(
         val forecastMeal = if (meal.isBaking) Meal.FRIDAY_DINNER else meal
         return climateOf(_weather.value?.get(forecastMeal), _settings.value.rules)
     }
+
+    /** Fish, meat… for the meal's main dishes (from Settings). */
+    fun mainType(meal: Meal): MainType = _settings.value.mainType(meal)
 
     fun soupCount(meal: Meal, setup: Setup): Int {
         val q = setup.quantities(meal)
@@ -227,6 +230,7 @@ class AppState(
             recent = recent(),
             avoid = elsewhere(menu, meal),
             diet = menu.setup.diet,
+            mainType = mainType(meal),
             keep = existing?.items?.filter { it.locked }.orEmpty(),
         )
 
@@ -255,18 +259,22 @@ class AppState(
     }
 
     fun replace(meal: Meal, index: Int) = editMeal(meal) { menu, m ->
-        planner.replace(_dishes.value, m, meal, index, climate(meal), recent(), elsewhere(menu, meal), menu.setup.diet)
+        planner.replace(
+            _dishes.value, m, meal, index, climate(meal), recent(), elsewhere(menu, meal), menu.setup.diet, mainType(meal),
+        )
     }
 
     fun setLocked(meal: Meal, index: Int, locked: Boolean) = editMeal(meal) { _, m -> planner.setLocked(m, index, locked) }
 
     fun choices(meal: Meal, index: Int): List<Choice> {
         val m = _current.value?.menus?.get(meal) ?: return emptyList()
-        return planner.choices(_dishes.value, m, meal, index)
+        return planner.choices(_dishes.value, m, meal, index, mainType(meal))
     }
 
     fun choose(meal: Meal, index: Int, dishId: String) = editMeal(meal) { menu, m ->
-        planner.choose(_dishes.value, m, meal, index, dishId, climate(meal), recent(), elsewhere(menu, meal), menu.setup.diet)
+        planner.choose(
+            _dishes.value, m, meal, index, dishId, climate(meal), recent(), elsewhere(menu, meal), menu.setup.diet, mainType(meal),
+        )
     }
 
     /**

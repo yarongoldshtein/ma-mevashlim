@@ -16,9 +16,14 @@ data class Settings(
     val welcomeSeen: Boolean = false,
     /** Tags the user manages in Settings (diet tags and their own). */
     val customTags: List<String> = DEFAULT_CUSTOM_TAGS,
+    /** What each meal's main dishes are: fish on Friday night and meat at Shabbat lunch by default. */
+    val mainTypes: Map<Meal, MainType> = DEFAULT_MAIN_TYPES,
 ) {
     val rules: SeasonRules get() = SeasonRules(coldMax, hotMin, rainChance)
+    fun mainType(meal: Meal): MainType = if (meal.isBaking) MainType.ANY else mainTypes[meal] ?: MainType.ANY
 }
+
+val DEFAULT_MAIN_TYPES = mapOf(Meal.FRIDAY_DINNER to MainType.FISH, Meal.SHABBAT_LUNCH to MainType.MEAT)
 
 /** What the user asked for: which occasions, how many of each dish, and a diet filter. */
 @Serializable
