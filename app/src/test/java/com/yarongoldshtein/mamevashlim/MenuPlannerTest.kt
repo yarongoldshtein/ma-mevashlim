@@ -171,6 +171,15 @@ class MenuPlannerTest {
 
         val menu = MealMenu(listOf(MenuItem(Slot.MAIN, "salmon")))
         assertEquals(listOf("salmon"), MenuPlanner().choices(dishes, menu, meal, 0, MainType.FISH).map { it.dish.id })
+
+        // In a fish meal, the meat soup can't be picked even though the fish main isn't locked.
+        val fishMeal = MealMenu(listOf(MenuItem(Slot.MAIN, "salmon"), MenuItem(Slot.SOUP, "veggieSoup")))
+        val soups = MenuPlanner().choices(dishes, fishMeal, meal, 1, MainType.FISH).associate { it.dish.id to it.blockedBy }
+        assertNotNull(soups["chickenSoup"])
+        assertNull(soups["veggieSoup"])
+        // A meat meal never draws the dairy main, the fish, or anything dairy for the other slots either.
+        val meatOnly = MenuPlanner().plan(dishes, meal, listOf(Slot.MAIN, Slot.SOUP), null, mainType = MainType.MEAT)
+        assertTrue(meatOnly.items.none { i -> dishes.first { it.id == i.dishId }.let { it.isFish || it.kashrut == Kashrut.DAIRY } })
     }
 
     @Test

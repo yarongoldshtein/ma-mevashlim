@@ -50,6 +50,15 @@ fun slotsFor(meal: Meal, q: Quantities, soups: Int): List<Slot> = buildList {
     }
 }
 
+/** "ארוחה של דגים", "ארוחה בשרית"… for the reason a dish can't be chosen. */
+private fun mealTypeName(type: MainType): String = when (type) {
+    MainType.FISH -> "של דגים"
+    MainType.MEAT -> "בשרית"
+    MainType.DAIRY -> "חלבית"
+    MainType.VEGETARIAN -> "צמחונית"
+    MainType.ANY -> ""
+}
+
 /** A dish offered in "choose a dish", and why it can't be chosen (null = it can). */
 data class Choice(val dish: Dish, val blockedBy: String?)
 
@@ -142,6 +151,7 @@ class MenuPlanner(private val random: Random = Random.Default) {
             Choice(
                 dish = d,
                 blockedBy = when {
+                    !d.fitsMealType(mainType) -> "לא מתאים לארוחה ${mealTypeName(mainType)}"
                     clash != null -> "לא מתאים ל${clash.title} (${clash.kashrut.label})"
                     d.id in usedElsewhere && menu.items.firstOrNull { it.dishId == d.id }?.locked == true -> "כבר נעול בתפריט"
                     else -> null
@@ -196,7 +206,8 @@ class MenuPlanner(private val random: Random = Random.Default) {
         val taken = chosen.map { it.dishId }.toSet()
         val candidates = dishes.filter { d ->
             d.id !in taken && d.id != exclude && d.fits(slot) && d.fits(meal) &&
-                d.customTags.containsAll(diet) && d.fitsMainType(slot, mainType) && picked.all { compatible(it, d) }
+                d.customTags.containsAll(diet) && d.fitsMainType(slot, mainType) && d.fitsMealType(mainType) &&
+                picked.all { compatible(it, d) }
         }
         if (candidates.isEmpty()) return null
         // Shuffle, then the first best is random within each preference tier.

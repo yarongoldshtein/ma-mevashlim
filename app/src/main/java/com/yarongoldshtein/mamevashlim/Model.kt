@@ -87,6 +87,18 @@ fun Dish.fitsMainType(slot: Slot, type: MainType): Boolean = slot != Slot.MAIN |
     MainType.VEGETARIAN -> kashrut != Kashrut.MEAT && !isFish
 }
 
+/**
+ * Whether a dish may be anywhere in a meal of [type]: a fish meal has no meat, a meat meal
+ * no fish or dairy, a dairy meal no meat, a vegetarian meal no meat or fish.
+ */
+fun Dish.fitsMealType(type: MainType): Boolean = when (type) {
+    MainType.ANY -> true
+    MainType.FISH -> kashrut != Kashrut.MEAT
+    MainType.MEAT -> !isFish && kashrut != Kashrut.DAIRY
+    MainType.DAIRY -> kashrut != Kashrut.MEAT
+    MainType.VEGETARIAN -> kashrut != Kashrut.MEAT && !isFish
+}
+
 /** Meat and dairy never meet, and neither do fish and meat. */
 fun compatible(a: Dish, b: Dish): Boolean {
     val meatAndDairy = (a.kashrut == Kashrut.MEAT && b.kashrut == Kashrut.DAIRY) ||
