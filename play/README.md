@@ -41,22 +41,53 @@ Everything needed to publish Ma Mevashlim on Google Play. Images are in this fol
 
 ## App content forms
 
-**Data safety** (please read before submitting: the answers are your declaration)
-- Does the app collect or share user data? **Yes**, only this:
-  - **Location → Approximate location:** *Collected* yes (it leaves the phone: rounded to about 10 km, sent to Open-Meteo for the forecast). *Shared*: no (Open-Meteo only processes the request to return the forecast). *Processed ephemerally*: yes. *Required*: no, optional. *Purpose*: App functionality.
-  - Data is **encrypted in transit** (HTTPS).
-  - Users can't request deletion because nothing is stored off the phone; say so where asked.
-- Photos, recipes and menus stay on the phone and are only sent where the user chooses (export or share), so they are **not** collected.
+### Data safety
 
-**Content rating (IARC questionnaire)**
-- Category: *Utility, productivity, communication or other*. Answer **No** to every question. Users can share a menu or a recipe file through other apps, but there is no communication between users inside the app. Expected rating: everyone (3+).
+Play Console → *App content → Data safety*. The first screen, *Data collection and security*:
+1. "Does your app collect or share any of the required user data types?" → **Yes**
+2. "Is all of the user data collected by your app encrypted in transit?" → **Yes**
+3. "Which of the following methods of account creation does your app support?" → **My app does not allow users to create an account**
+4. "Do you provide a way for users to request that their data is deleted?" → **No** (nothing is stored off the phone; uninstalling the app deletes everything)
+5. *Data types* → tick only **Location → Approximate location** (rounded to about 10 km and sent to Open-Meteo for the weather forecast).
+6. *Data usage and handling → Approximate location*:
+   - Is this data collected, shared, or both? → **Collected** (not shared)
+   - Is this data processed ephemerally? → **Yes**
+   - Is this data required for your app, or can users choose whether it's collected? → **Users can choose whether this data is collected**
+   - Why is this user data collected? → **App functionality**
+7. *Next → Save*. Photos, recipes and menus aren't declared: they stay on the phone, and are sent only where the user chooses to export or share them.
 
-**Target audience:** 18 and over. The app mentions kids' dishes but is for the parents who cook; choosing 18+ avoids the Families policy.
+### Content rating
 
-**Other declarations**
-- Ads: **No ads.**
-- App access: **All functionality is available without special access.**
-- Permissions: `INTERNET` (weather forecast), `ACCESS_COARSE_LOCATION` (optional, foreground only). No background-location declaration is needed.
+*App content → Content rating → Start questionnaire*:
+1. Category: *Utility, productivity, communication or other*. Sharing a menu or recipe file through other apps isn't user interaction inside the app.
+2. Answer **No** to every question (violence, sexual content, language, controlled substances, gambling, user interaction, sharing location with other users, digital purchases).
+3. *Save → Submit*. Expected rating: everyone (3+).
+
+### Target audience and content
+
+*App content → Target audience and content* → age groups: tick only **18 and over**. When asked whether the app could unintentionally appeal to children → **No**.
+
+### Permissions in this app
+
+`INTERNET` (weather forecast), `ACCESS_COARSE_LOCATION` (optional, while using the app).
+
+## Common questions in Play Console
+
+| Play Console asks | Answer |
+|---|---|
+| Advertising ID: does your app use advertising ID? | **No** |
+| Health apps | **My app does not have any health features** |
+| Financial features | **My app doesn't provide any financial features** |
+| Government apps | **No** |
+| News apps | **No** |
+| Ads: does your app contain ads? | **No, my app does not contain ads** |
+| App access | **All functionality in my app is available without any access restrictions** |
+| Location permissions | Foreground only (while using the app): no background-location form |
+| Photo and video permissions | Nothing to declare: the app uses the system photo picker, which needs no permission |
+| Foreground service | Nothing to declare: the app doesn't use one |
+| "Target API level" warning | Nothing to do: the app targets the latest Android (API 36) |
+
+If Play Console adds a question that isn't here: the app has **no ads, no account, no payments, no health or finance features**, and the only data that leaves the phone is what is declared in Data safety above.
 
 ## Release steps (account owner)
 
