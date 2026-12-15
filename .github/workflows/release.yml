@@ -1,0 +1,49 @@
+name: Release (Google Play)
+
+# Run by hand from the Actions tab ("Run workflow"). Builds the app bundle to upload to
+# Google Play, signed with the upload key from the repository secrets.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      UPLOAD_KEYSTORE_BASE64: ${{ secrets.UPLOAD_KEYSTORE_BASE64 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version code counts commits
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('app/build.gradle.kts', 'app/src/test/resources/robolectric.properties') }}
+      - name: Decode upload key
+        run: |
+          if [ -z "$UPLOAD_KEYSTORE_BASE64" ]; then echo "UPLOAD_KEYSTORE_BASE64 secret is missing"; exit 1; fi
+          echo "$UPLOAD_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/upload.jks"
+          echo "UPLOAD_KEYSTORE=$RUNNER_TEMP/upload.jks" >> "$GITHUB_ENV"
+      - run: ./gradlew testDebugUnitTest bundleRelease assembleRelease --stacktrace
+        env:
+          UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
+      - name: Show version and signing certificate
+        run: |
+          APKSIGNER="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner"
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/aapt2"
+          "$AAPT2" dump badging app/build/outputs/apk/release/app-release.apk | head -1
+          "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk | grep SHA-256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ma-mevashlim-release
+          path: |
+            app/build/outputs/bundle/release/app-release.aab
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/mapping/release/mapping.txt

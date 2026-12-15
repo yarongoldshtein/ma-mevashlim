@@ -17,6 +17,8 @@ jobs:
       SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the version code counts commits
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -5,6 +5,11 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+/** Number of commits, used as the version code (1 if git isn't available). */
+val commitCount: Int = runCatching {
+    providers.exec { commandLine("git", "rev-list", "--count", "HEAD") }.standardOutput.asText.get().trim().toInt()
+}.getOrDefault(1)
+
 android {
     namespace = "com.yarongoldshtein.mamevashlim"
     compileSdk = 36
@@ -13,15 +18,26 @@ android {
         applicationId = "com.yarongoldshtein.mamevashlim"
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        // Every commit gets a higher version code, as Google Play requires for each upload.
+        versionCode = commitCount
+        versionName = "1.0.$commitCount"
     }
 
     // One permanent key so every build installs as an update. The key file and password
     // come from the environment (GitHub secrets in CI); without them the normal
     // per-machine debug key is used.
     val sharedKeystore = System.getenv("SIGNING_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    // Google Play upload key, from GitHub secrets in the Release workflow.
+    val uploadKeystore = System.getenv("UPLOAD_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
     signingConfigs {
+        if (uploadKeystore != null) {
+            create("upload") {
+                storeFile = uploadKeystore
+                storePassword = System.getenv("UPLOAD_STORE_PASSWORD")
+                keyAlias = "upload"
+                keyPassword = System.getenv("UPLOAD_STORE_PASSWORD")
+            }
+        }
         if (sharedKeystore != null) {
             create("shared") {
                 storeFile = sharedKeystore
@@ -37,7 +53,17 @@ android {
             if (sharedKeystore != null) signingConfig = signingConfigs.getByName("shared")
         }
         release {
-            isMinifyEnabled = false
+            // R8 shrinking makes the download much smaller; keep-rules are in proguard-rules.pro.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            // Signed with the upload key for Google Play. Without it (local testing) the debug key is
+            // used, which Google Play would reject.
+            signingConfig = if (uploadKeystore != null) {
+                signingConfigs.getByName("upload")
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
     compileOptions {
