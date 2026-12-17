@@ -6,6 +6,7 @@ Everything needed to publish Ma Mevashlim on Google Play. Images are in this fol
 |---|---|
 | App ID | `com.yarongoldshtein.mamevashlim` (permanent) |
 | Privacy policy | https://yarongoldshtein.github.io/ma-mevashlim/privacy.html |
+| Feedback form | https://forms.gle/ruwAQeuG2vCftuXN8 (also in the app's Settings) |
 | Category | Food & Drink |
 | Price | Free, no ads, no in-app purchases |
 | Upload key | Kept on your computer, outside the repo – back it up (GitHub secrets `UPLOAD_KEYSTORE_BASE64`, `UPLOAD_STORE_PASSWORD`) |
