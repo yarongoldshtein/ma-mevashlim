@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -164,7 +165,7 @@ fun QuantitiesScreen(
                     state.createMenu(Setup(occasions, quantities, diet), keepLocks = editing)
                     onDone()
                 },
-                modifier = Modifier.fillMaxWidth().padding(16.dp).height(56.dp),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(56.dp),
             ) { Text(if (editing) "עדכון התפריט" else "יצירת תפריט", fontSize = 18.sp) }
         },
     ) { padding ->

@@ -18,14 +18,14 @@ An Android app that draws what to cook for Friday-night dinner and Shabbat lunch
   - hot (≥25°) allows summer dishes, not winter ones;
   - in between, or without location/internet, all dishes are allowed and soup is your choice.
   Off-season dishes are used only when nothing else fits, marked "(לא עונתי)". Thresholds are adjustable in Settings.
-- **My recipes** – search, filter by tag, add, edit and delete. Each dish has a title, built-in tags (meal, course, kids' bakes, kid-friendly, fish, season), your own tags, kashrut (בשרי/חלבי/פרווה), free text for ingredients and preparation, a link that opens in the browser, and a picture from the gallery or camera.
+- **My recipes** – search, filter by tag, add, edit and delete. Each dish has a title, built-in tags (meal, course, kids' bakes, kid-friendly, fish, season), your own tags, kashrut (בשרי/חלבי/פרווה), free text for ingredients and preparation, a link that opens in the browser (or fills in the recipe from the page: name, ingredients, steps and picture, with suggested tags and kashrut to check), and a picture from the gallery or camera.
 - **Tags** – טבעוני, צמחוני and ללא גלוטן come built in; add, rename or delete tags in Settings (renaming and deleting update every recipe).
 - **Export and import** – export all recipes or a selection (long-press) to one file, including pictures. Share it or save it to a folder; open it on another phone with "Open with" or the app's import. A preview lets you choose what to add; identical dishes are skipped and name clashes renamed.
 - **39 sample recipes** – kosher Shabbat classics with ingredients and short steps written in our own words, tagged טבעוני / צמחוני / ללא גלוטן where the ingredients clearly allow it.
 
 ## Privacy
 
-- The only data that leaves the phone is the approximate location, rounded to about 10 km, sent to [Open-Meteo](https://open-meteo.com) for the forecast.
+- Only two things leave the phone: the approximate location, rounded to about 10 km, sent to [Open-Meteo](https://open-meteo.com) for the forecast; and, only when you tap "שאיבת המתכון מהקישור", a request for that recipe page and its picture to the site in the link, as a browser would.
 - Recipes and pictures are stored only in the app's private storage. **Uninstalling the app deletes them** – export first to keep a backup.
 - Imported files are checked before anything is saved: size (20 MB max), format, text lengths and links (http/https only). Pictures are decoded and re-saved by the app.
 

@@ -232,7 +232,7 @@ fun WelcomeScreen(onDone: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Image(painterResource(R.drawable.art_pot), null, Modifier.size(140.dp))
-            Text("ברוכים הבאים!", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = PotRed)
+            Text("ברוכים הבאים!", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = BrandGreen)
             Text(
                 "מה מבשלים? מגריל מנות לליל שישי ולצהרי שבת מתוך המתכונים שלכם, עם מרק כשקר ומנה לילדים, " +
                     "וגם עוגות ומאפים לילדים. כבר יש בפנים עשרות מתכונים לדוגמה, ואפשר להוסיף משלכם.",

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -56,6 +57,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
@@ -166,6 +168,9 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
     var image by rememberSaveable { mutableStateOf(original?.image) }
     var titleError by remember { mutableStateOf(false) }
     var linkError by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    var kashrutGuessed by remember { mutableStateOf(false) }
+    var pendingImport by remember { mutableStateOf<ImportedRecipe?>(null) }
 
     /** A picture added in this session but not saved is removed again. */
     fun discardNewImage() {
@@ -177,6 +182,58 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
         onDone(null)
     }
     BackHandler { cancel() }
+
+    /** Fills the form from a recipe read from the link: the name only if empty, tags added, kashrut if clear. */
+    fun applyImport(r: ImportedRecipe) {
+        if (title.isBlank()) title = r.title.take(200)
+        text = r.text.take(20_000)
+        val suggestion = RecipeImport.suggest(r)
+        tags = tags + suggestion.tags
+        suggestion.kashrut?.let {
+            kashrut = it
+            kashrutGuessed = true
+        }
+        val picture = r.image
+        if (image == null && picture != null) {
+            scope.launch {
+                val bytes = RecipeImport.fetchImage(picture) ?: return@launch
+                val saved = withContext(Dispatchers.IO) { state.images.saveFromBytes(bytes) } ?: return@launch
+                if (image == null) image = saved else state.images.delete(saved)
+            }
+        }
+        toast(context, "המתכון נשאב. כדאי לבדוק את התגיות והכשרות")
+    }
+
+    fun importFromLink() {
+        val clean = safeLink(link)
+        linkError = clean == null
+        if (clean == null) return
+        importing = true
+        scope.launch {
+            val r = RecipeImport.fetch(clean)
+            importing = false
+            when {
+                r == null -> toast(context, "לא הצלחתי לקרוא מתכון מהקישור הזה")
+                text.isBlank() -> applyImport(r)
+                else -> pendingImport = r
+            }
+        }
+    }
+
+    pendingImport?.let { r ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingImport = null },
+            title = { Text("להחליף את הטקסט?") },
+            text = { Text("במתכון כבר יש מצרכים ואופן הכנה. המתכון מהקישור יחליף אותם.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingImport = null
+                    applyImport(r)
+                }) { Text("החלפה") }
+            },
+            dismissButton = { TextButton(onClick = { pendingImport = null }) { Text("ביטול") } },
+        )
+    }
 
     fun useImage(uri: Uri?) {
         uri ?: return
@@ -198,27 +255,6 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
             TopAppBar(
                 title = { Text(if (original == null) "מתכון חדש" else "עריכת מתכון") },
                 navigationIcon = { IconButton(onClick = ::cancel) { Icon(Icons.Filled.Close, "ביטול") } },
-                actions = {
-                    TextButton(onClick = {
-                        val cleanLink = if (link.isBlank()) null else safeLink(link)
-                        titleError = title.isBlank()
-                        linkError = link.isNotBlank() && cleanLink == null
-                        if (titleError || linkError) return@TextButton
-                        val saved = state.save(
-                            Dish(
-                                id = original?.id.orEmpty(),
-                                title = title.trim(),
-                                tags = tags,
-                                customTags = customTags,
-                                kashrut = kashrut,
-                                text = text.trim(),
-                                link = cleanLink,
-                                image = image,
-                            )
-                        )
-                        onDone(saved)
-                    }) { Text("שמירה") }
-                },
             )
         },
     ) { padding ->
@@ -239,8 +275,18 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
             Text("כשרות", style = MaterialTheme.typography.titleSmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Kashrut.entries.forEach { k ->
-                    FilterChip(selected = kashrut == k, onClick = { kashrut = k }, label = { Text(k.label) })
+                    FilterChip(selected = kashrut == k, onClick = {
+                        kashrut = k
+                        kashrutGuessed = false
+                    }, label = { Text(k.label) })
                 }
+            }
+            if (kashrutGuessed) {
+                Text(
+                    "נבחר לפי המצרכים, כדאי לבדוק",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
 
             Text("תגיות", style = MaterialTheme.typography.titleSmall)
@@ -296,6 +342,15 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (link.isNotBlank()) {
+                OutlinedButton(onClick = ::importFromLink, enabled = !importing) {
+                    if (importing) {
+                        androidx.compose.material3.CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(if (importing) "שואב את המתכון…" else "שאיבת המתכון מהקישור")
+                }
+            }
 
             Text("תמונה", style = MaterialTheme.typography.titleSmall)
             if (image != null) {
@@ -320,6 +375,31 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
                 }
             }
             Spacer(Modifier.height(24.dp))
+            Button(
+                onClick = {
+                    val cleanLink = if (link.isBlank()) null else safeLink(link)
+                    titleError = title.isBlank()
+                    linkError = link.isNotBlank() && cleanLink == null
+                    if (titleError || linkError) {
+                        toast(context, if (titleError) "חסר שם למתכון" else "הקישור לא תקין")
+                        return@Button
+                    }
+                    val saved = state.save(
+                        Dish(
+                            id = original?.id.orEmpty(),
+                            title = title.trim(),
+                            tags = tags,
+                            customTags = customTags,
+                            kashrut = kashrut,
+                            text = text.trim(),
+                            link = cleanLink,
+                            image = image,
+                        )
+                    )
+                    onDone(saved)
+                },
+                modifier = Modifier.fillMaxWidth().height(52.dp),
+            ) { Text("שמירה", fontSize = 18.sp) }
             Button(
                 onClick = ::cancel,
                 modifier = Modifier.fillMaxWidth(),

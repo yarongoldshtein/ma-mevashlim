@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -63,7 +64,7 @@ fun ImportScreen(
                     toast(context, "נוספו $added מתכונים")
                     onDone()
                 },
-                modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp),
+                modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(52.dp),
             ) { Text("הוספת ${chosen.size} מתכונים") }
         },
     ) { padding ->

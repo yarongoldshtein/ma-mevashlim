@@ -70,7 +70,7 @@ Play Console → *App content → Data safety*. The first screen, *Data collecti
 
 ### Permissions in this app
 
-`INTERNET` (weather forecast), `ACCESS_COARSE_LOCATION` (optional, while using the app).
+`INTERNET` (weather forecast, and fetching a recipe page from a link you enter), `ACCESS_COARSE_LOCATION` (optional, while using the app).
 
 ## Common questions in Play Console
 

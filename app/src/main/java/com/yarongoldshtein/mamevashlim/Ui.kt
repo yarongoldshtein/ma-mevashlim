@@ -33,13 +33,42 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-val PotRed = Color(0xFFD9573F)
-val LeafGreen = Color(0xFF3A9B4A)
-val MeatColor = Color(0xFFC8553D)
-val DairyColor = Color(0xFF3D7DC8)
-val ParveColor = Color(0xFF3A9B4A)
+// The logo's colours: deep pot green and gold on its cream.
+val BrandGreen = Color(0xFF205E53)
+val LeafGreen = Color(0xFF4E8F35)
+val Gold = Color(0xFFE4A33B)
+val MeatColor = Color(0xFFB5483A)
+val DairyColor = Color(0xFF3B6FB8)
+val ParveColor = Color(0xFF4E8F35)
 
-val AppColors = lightColorScheme(primary = PotRed, secondary = LeafGreen)
+private val Cream = Color(0xFFFAFAF8)
+private val Ink = Color(0xFF1E2D2A)
+private val InkSoft = Color(0xFF55655F)
+
+val AppColors = lightColorScheme(
+    primary = BrandGreen,
+    onPrimary = Color.White,
+    primaryContainer = Color(0xFFD6EADE),
+    onPrimaryContainer = Color(0xFF0E2E28),
+    secondary = Color(0xFF9A6A14),
+    onSecondary = Color.White,
+    secondaryContainer = Color(0xFFFBEACB),
+    onSecondaryContainer = Color(0xFF3A2806),
+    tertiary = LeafGreen,
+    background = Cream,
+    onBackground = Ink,
+    surface = Cream,
+    onSurface = Ink,
+    surfaceVariant = Color(0xFFEAF1EC),
+    onSurfaceVariant = InkSoft,
+    surfaceContainerLowest = Color.White,
+    surfaceContainerLow = Color(0xFFF4F7F3),
+    surfaceContainer = Color(0xFFEFF4F0),
+    surfaceContainerHigh = Color(0xFFEAF1EC),
+    surfaceContainerHighest = Color(0xFFE4EDE7),
+    outline = Color(0xFF8FA39B),
+    outlineVariant = Color(0xFFD3DFD8),
+)
 
 fun Kashrut.color(): Color = when (this) {
     Kashrut.MEAT -> MeatColor

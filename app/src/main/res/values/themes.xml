@@ -1,5 +1,5 @@
 <resources>
-    <color name="ic_launcher_background">#FFF4E0</color>
+    <color name="ic_launcher_background">#FAFAF8</color>
 
     <style name="Theme.MaMevashlim" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>

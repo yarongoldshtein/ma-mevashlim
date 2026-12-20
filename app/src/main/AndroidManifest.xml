@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Weekend weather from Open-Meteo, using the approximate location only. -->
+    <!-- Weekend weather from Open-Meteo (approximate location only), and recipe pages the user asks to fetch. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
