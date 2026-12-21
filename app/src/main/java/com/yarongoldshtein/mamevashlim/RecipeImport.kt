@@ -33,6 +33,15 @@ data class ImportedRecipe(
 /** Tags and kashrut guessed from an imported recipe, for the user to check. */
 data class Suggestion(val tags: Set<Tag>, val kashrut: Kashrut?)
 
+/** What fetching a recipe link gave. */
+sealed interface Fetched {
+    data class Found(val recipe: ImportedRecipe) : Fetched
+    /** The site didn't answer, refused, or the page is too big. */
+    data object PageFailed : Fetched
+    /** The page loaded but has no recipe the app can read. */
+    data object NoRecipe : Fetched
+}
+
 /**
  * Reads a recipe from the schema.org "Recipe" data that most recipe sites publish in their pages.
  * Only http(s) is followed, with time and size limits; nothing is sent but the request for the page.
@@ -41,11 +50,11 @@ object RecipeImport {
     private const val MAX_PAGE = 3_000_000
     private const val MAX_IMAGE = 8_000_000
 
-    suspend fun fetch(link: String): ImportedRecipe? = withContext(Dispatchers.IO) {
-        val (bytes, type, finalUrl) = download(link, MAX_PAGE) ?: return@withContext null
+    suspend fun fetch(link: String): Fetched = withContext(Dispatchers.IO) {
+        val (bytes, type, finalUrl) = download(link, MAX_PAGE) ?: return@withContext Fetched.PageFailed
         val charset = Regex("charset=([\\w-]+)", RegexOption.IGNORE_CASE).find(type.orEmpty())?.groupValues?.get(1)
         val html = runCatching { String(bytes, charset(charset ?: "UTF-8")) }.getOrElse { String(bytes) }
-        parse(html, finalUrl)
+        parse(html, finalUrl)?.let { Fetched.Found(it) } ?: Fetched.NoRecipe
     }
 
     suspend fun fetchImage(link: String): ByteArray? = withContext(Dispatchers.IO) {
@@ -94,26 +103,96 @@ object RecipeImport {
     )
     private val json = Json { isLenient = true; ignoreUnknownKeys = true }
 
-    /** The first Recipe in the page's structured data, or null. [base] resolves a relative picture link. */
+    /**
+     * The first Recipe in the page's structured data; without one, the text under the page's
+     * ingredients and preparation headings. Null when neither is there. [base] resolves a relative picture link.
+     */
     fun parse(html: String, base: String? = null): ImportedRecipe? {
+        fun picture(raw: String?): String? {
+            raw ?: return null
+            val resolved = if (base != null) runCatching { URI(base).resolve(raw).toString() }.getOrNull() else raw
+            return safeLink(resolved)
+        }
         for (block in ldJson.findAll(html)) {
             val root = runCatching { json.parseToJsonElement(block.groupValues[1].trim()) }.getOrNull() ?: continue
             val recipe = findRecipe(root) ?: continue
             val title = clean(recipe.string("name")) ?: continue
-            val image = images(recipe["image"]).firstNotNullOfOrNull { raw ->
-                val resolved = if (base != null) runCatching { URI(base).resolve(raw).toString() }.getOrNull() else raw
-                safeLink(resolved)
-            }
             return ImportedRecipe(
                 title = title,
                 ingredients = strings(recipe["recipeIngredient"] ?: recipe["ingredients"]).mapNotNull(::clean),
                 steps = steps(recipe["recipeInstructions"]),
                 categories = list(recipe["recipeCategory"]) + list(recipe["recipeCuisine"]),
                 keywords = list(recipe["keywords"]),
-                image = image,
+                image = images(recipe["image"]).firstNotNullOfOrNull(::picture),
             )
         }
+        val (ingredients, steps) = sections(html) ?: return null
+        return ImportedRecipe(
+            title = pageTitle(html) ?: return null,
+            ingredients = ingredients,
+            steps = steps,
+            image = picture(meta(html, "og:image")),
+        )
+    }
+
+    // ---- Pages without recipe data: the text under the headings ----
+
+    private val ingredientsHeading = Regex("^(ה?מצרכים|ה?רכיבים|חומרים|ingredients)\\s*:?$", RegexOption.IGNORE_CASE)
+    private val preparationHeading = Regex(
+        "^(אופן ה?הכנה|הוראות ה?הכנה|ה?הכנה|דרך ההכנה|instructions|directions|method|preparation)\\s*:?$",
+        RegexOption.IGNORE_CASE,
+    )
+    /** Where the recipe ends and the rest of the page begins. */
+    private val pageEnd = Regex(
+        "^(בתאבון|מתכונים (נוספים|דומים|קשורים)|עוד (מתכונים|מוצרים)|אולי (תאהבו|יעניין)|תגובות|כתבו תגובה|השאירו תגובה|" +
+            "שתפו|שיתוף|הצטרפו|הירשמו|הרשמו|לכל המתכונים|תגיות|לפרטים|לחצו|related|comments?|share|you may also like)",
+        RegexOption.IGNORE_CASE,
+    )
+    private val hidden = Regex(
+        "<!--.*?-->|<(script|style|svg|noscript|button|nav|header|footer|form|select|iframe|template)\\b.*?</\\1\\s*>",
+        setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
+    )
+    private val block = Regex("<br\\s*/?>|</?(p|div|li|h[1-6]|tr|ul|ol|section|article|dd|dt|table)\\b[^>]*>", RegexOption.IGNORE_CASE)
+
+    /** The page's visible text, one line per block. */
+    private fun textLines(html: String): List<String> =
+        decode(html.replace(hidden, " ").replace(block, "\n").replace(Regex("<[^>]+>"), " "))
+            .lines()
+            .map { it.replace(Regex("\\s+"), " ").trim() }
+            .filter { it.isNotEmpty() }
+
+    private fun sections(html: String): Pair<List<String>, List<String>>? {
+        val lines = textLines(html)
+        for ((i, line) in lines.withIndex()) {
+            if (!ingredientsHeading.matches(line)) continue
+            val j = (i + 2 until minOf(lines.size, i + 80)).firstOrNull { preparationHeading.matches(lines[it]) } ?: continue
+            val steps = mutableListOf<String>()
+            for (k in j + 1 until minOf(lines.size, j + 41)) {
+                val s = lines[k]
+                if (pageEnd.containsMatchIn(s) || ingredientsHeading.matches(s)) break
+                // Two short lines in a row are a menu or buttons, not steps.
+                if (isShort(s) && lines.getOrNull(k + 1)?.let(::isShort) == true) break
+                steps += s
+            }
+            if (steps.isNotEmpty()) return lines.subList(i + 1, j) to steps
+        }
         return null
+    }
+
+    private fun isShort(s: String) = s.split(' ').size <= 4 && !s.endsWith('.') && !s.endsWith(':')
+
+    private fun meta(html: String, property: String): String? =
+        Regex("<meta[^>]+(?:property|name)\\s*=\\s*[\"']$property[\"'][^>]*>", RegexOption.IGNORE_CASE).find(html)?.value
+            ?.let { Regex("content\\s*=\\s*[\"']([^\"']*)", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) }
+            ?.let { decode(it).trim() }?.ifEmpty { null }
+
+    /** og:title or the page title, without the site's name after " | " or " - ". */
+    private fun pageTitle(html: String): String? {
+        val raw = meta(html, "og:title")
+            ?: Regex("<h1\\b[^>]*>(.*?)</h1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)?.groupValues?.get(1)
+            ?: Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)).find(html)?.groupValues?.get(1)
+        val title = clean(raw) ?: return null
+        return clean(title.split(" | ", " – ", " - ").first())
     }
 
     private fun findRecipe(e: JsonElement?): JsonObject? = when (e) {
@@ -156,18 +235,21 @@ object RecipeImport {
 
     private val entities = mapOf("amp" to "&", "quot" to "\"", "apos" to "'", "lt" to "<", "gt" to ">", "nbsp" to " ")
 
+    /** Replaces HTML entities (&amp;amp;, &amp;#1488;, &amp;#x5D0;…) with their characters. */
+    private fun decode(s: String): String = Regex("&(#x[0-9a-fA-F]+|#\\d+|[a-zA-Z]+);").replace(s) { m ->
+        val code = m.groupValues[1]
+        when {
+            code.startsWith("#x") -> code.drop(2).toIntOrNull(16)?.let { runCatching { String(Character.toChars(it)) }.getOrNull() }
+            code.startsWith("#") -> code.drop(1).toIntOrNull()?.let { runCatching { String(Character.toChars(it)) }.getOrNull() }
+            else -> entities[code.lowercase()]
+        } ?: m.value
+    }
+
     /** Removes HTML tags and entities and extra spaces; null when nothing is left. */
     fun clean(raw: String?, keepLines: Boolean = false): String? {
         raw ?: return null
         var s = raw.replace(Regex("<br\\s*/?>|</p>|</li>", RegexOption.IGNORE_CASE), "\n").replace(Regex("<[^>]+>"), "")
-        s = Regex("&(#x[0-9a-fA-F]+|#\\d+|[a-zA-Z]+);").replace(s) { m ->
-            val code = m.groupValues[1]
-            when {
-                code.startsWith("#x") -> code.drop(2).toIntOrNull(16)?.let { String(Character.toChars(it)) }
-                code.startsWith("#") -> code.drop(1).toIntOrNull()?.let { String(Character.toChars(it)) }
-                else -> entities[code.lowercase()]
-            } ?: m.value
-        }
+        s = decode(s)
         s = if (keepLines) s.lines().joinToString("\n") { it.replace(Regex("\\s+"), " ").trim() }.trim()
         else s.replace(Regex("\\s+"), " ").trim()
         return s.ifEmpty { null }

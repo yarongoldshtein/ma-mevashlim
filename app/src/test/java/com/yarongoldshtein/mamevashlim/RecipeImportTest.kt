@@ -59,6 +59,43 @@ class RecipeImportTest {
     }
 
     @Test
+    fun withoutRecipeDataTheTextUnderTheHeadings() {
+        val html = """<html><head>
+            <meta property="og:title" content="שלוליות גבינה - האתר">
+            <meta property="og:image" content="/img/a.jpg">
+            <script>var x = "רכיבים";</script></head><body>
+            <nav><a>ראשי</a><a>מתכונים</a></nav>
+            <h1>שלוליות גבינה</h1>
+            <h4>רכיבים</h4>
+            <ul><li>3 כפות גבינה לבנה</li><li>1 ביצה</li><li>קורט&nbsp;מלח</li></ul>
+            <h4>אופן ההכנה</h4>
+            <p>מערבבים את החומרים.</p><p>מטגנים במחבת.</p>
+            <button>שמירה</button>
+            <p>בתאבון!</p><h3>מתכונים נוספים</h3><p>עוגה</p>
+            </body></html>"""
+        val r = RecipeImport.parse(html, "https://site.co.il/recipe/1")!!
+        assertEquals("שלוליות גבינה", r.title)
+        assertEquals(listOf("3 כפות גבינה לבנה", "1 ביצה", "קורט מלח"), r.ingredients)
+        assertEquals(listOf("מערבבים את החומרים.", "מטגנים במחבת."), r.steps)
+        assertEquals("https://site.co.il/img/a.jpg", r.image)
+        assertEquals(Kashrut.DAIRY, RecipeImport.suggest(r).kashrut)
+    }
+
+    @Test
+    fun theStepsStopAtAMenuOfShortLines() {
+        val html = """<title>פנקייק | אתר</title><h2>מצרכים:</h2><p>2 ביצים</p>
+            <h2>הוראות הכנה</h2><p>מערבבים הכל ומטגנים.</p><div>back</div><div>bottom of page</div>"""
+        val r = RecipeImport.parse(html)!!
+        assertEquals("פנקייק", r.title)
+        assertEquals(listOf("מערבבים הכל ומטגנים."), r.steps)
+    }
+
+    @Test
+    fun noHeadingsNoRecipe() {
+        assertNull(RecipeImport.parse("<title>חדשות</title><h2>רכיבים</h2><p>בלי הכנה</p>"))
+    }
+
+    @Test
     fun aPictureLinkThatIsNotHttpIsDropped() {
         val r = RecipeImport.parse(page("""{"@type":"Recipe","name":"x","image":"javascript:alert(1)"}"""))!!
         assertNull(r.image)

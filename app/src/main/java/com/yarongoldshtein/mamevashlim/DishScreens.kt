@@ -210,12 +210,12 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
         if (clean == null) return
         importing = true
         scope.launch {
-            val r = RecipeImport.fetch(clean)
+            val result = RecipeImport.fetch(clean)
             importing = false
-            when {
-                r == null -> toast(context, "לא הצלחתי לקרוא מתכון מהקישור הזה")
-                text.isBlank() -> applyImport(r)
-                else -> pendingImport = r
+            when (result) {
+                Fetched.PageFailed -> toast(context, "לא הצלחתי לטעון את הדף")
+                Fetched.NoRecipe -> toast(context, "לא מצאתי מתכון בדף")
+                is Fetched.Found -> if (text.isBlank()) applyImport(result.recipe) else pendingImport = result.recipe
             }
         }
     }
@@ -337,6 +337,12 @@ fun EditDishScreen(state: AppState, id: String?, onDone: (Dish?) -> Unit) {
                 value = link,
                 onValueChange = { link = it.take(2_000) },
                 label = { Text("קישור למתכון (לא חובה)") },
+                trailingIcon = if (link.isNotEmpty()) ({
+                    IconButton(onClick = {
+                        link = ""
+                        linkError = false
+                    }) { Icon(Icons.Filled.Close, "ניקוי הקישור") }
+                }) else null,
                 isError = linkError,
                 supportingText = if (linkError) ({ Text("קישור צריך להתחיל ב-http או https") }) else null,
                 singleLine = true,
